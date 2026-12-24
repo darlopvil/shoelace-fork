@@ -1,0 +1,5 @@
+.git
+target
+docker-compose.yml
+data
+shoelace.toml

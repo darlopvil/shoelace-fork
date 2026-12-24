@@ -2,3 +2,6 @@
 /shoelace.toml
 # Default location for RocksDB database
 /db
+# Local deployment files
+/docker-compose.yml
+/data/
