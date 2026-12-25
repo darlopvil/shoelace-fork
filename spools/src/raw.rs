@@ -1,0 +1,378 @@
+//! Data as Threads sends it. Its internal API can change at any time, so only the fields that a
+//! post or a user can't do without are required. Any other field that is missing, or that comes in
+//! a shape we don't know, is left empty.
+
+use crate::{
+    media::{Media, MediaKind},
+    post::Subpost,
+    user::Author,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde_json::Value;
+use tracing::warn;
+
+/// Reads a field, or leaves it empty if it isn't what we expected
+fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(deserializer)?).unwrap_or_default())
+}
+
+/// Reads a list one by one, leaving out what can't be read
+fn read_all<T: DeserializeOwned>(kind: &str, values: Vec<Value>) -> Vec<T> {
+    values
+        .into_iter()
+        .filter_map(|value| {
+            serde_json::from_value(value)
+                .map_err(|err| warn!("Skipped a {kind}: {err}"))
+                .ok()
+        })
+        .collect()
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Image {
+    url: String,
+    #[serde(default, deserialize_with = "lenient")]
+    width: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    height: f64,
+}
+
+impl Image {
+    fn ratio(&self) -> f64 {
+        (self.width / self.height * 10.0).round()
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Images {
+    #[serde(default, deserialize_with = "lenient")]
+    candidates: Vec<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Link {
+    url: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawMedia {
+    #[serde(default, deserialize_with = "lenient")]
+    image_versions2: Images,
+    #[serde(default, deserialize_with = "lenient")]
+    video_versions: Vec<Value>,
+    #[serde(default, deserialize_with = "lenient")]
+    accessibility_caption: Option<String>,
+}
+
+impl RawMedia {
+    /// Whether there's anything attached
+    fn is_empty(&self) -> bool {
+        self.image_versions2.candidates.is_empty() && self.video_versions.is_empty()
+    }
+
+    fn into_media(self) -> Option<Media> {
+        let images: Vec<Image> = read_all("picture size", self.image_versions2.candidates);
+        let video = read_all::<Link>("video version", self.video_versions)
+            .into_iter()
+            .next();
+
+        // The first image has the highest quality. Videos have one too, as their cover
+        let Some(main) = images.first() else {
+            warn!("Skipped an attachment: it has no pictures");
+            return None;
+        };
+
+        // Finds a smaller image that isn't cropped
+        let same_ratio: Vec<&Image> = images
+            .iter()
+            .filter(|image| image.ratio() == main.ratio())
+            .collect();
+        let thumbnail = same_ratio.get(same_ratio.len() / 3).unwrap_or(&main);
+
+        Some(Media {
+            kind: match video {
+                Some(_) => MediaKind::Video,
+                None => MediaKind::Image,
+            },
+            alt: self.accessibility_caption,
+            thumbnail: thumbnail.url.clone(),
+            content: match video {
+                Some(video) => video.url,
+                None => main.url.clone(),
+            },
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAuthor {
+    username: String,
+    #[serde(default, deserialize_with = "lenient")]
+    profile_pic_url: String,
+    #[serde(default, deserialize_with = "lenient")]
+    is_verified: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Caption {
+    #[serde(default, deserialize_with = "lenient")]
+    text: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ReplyTo {
+    #[serde(default, deserialize_with = "lenient")]
+    username: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PostInfo {
+    #[serde(default, deserialize_with = "lenient")]
+    reply_to_author: ReplyTo,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPost {
+    code: String,
+    user: RawAuthor,
+    // Seconds since 1970
+    taken_at: u32,
+    #[serde(default, deserialize_with = "lenient")]
+    caption: Caption,
+    #[serde(default, deserialize_with = "lenient")]
+    like_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    carousel_media: Vec<Value>,
+    #[serde(default, deserialize_with = "lenient")]
+    text_post_app_info: PostInfo,
+    #[serde(flatten)]
+    media: RawMedia,
+}
+
+#[derive(Debug, Deserialize)]
+struct ThreadItem {
+    post: RawPost,
+}
+
+/// A post, and the username it replies to, which is empty when it isn't a reply
+pub(crate) type Item = (Subpost, String);
+
+impl From<ThreadItem> for Item {
+    fn from(ThreadItem { post }: ThreadItem) -> Self {
+        let attached: Vec<RawMedia> = if !post.carousel_media.is_empty() {
+            read_all("attachment", post.carousel_media)
+        } else if !post.media.is_empty() {
+            vec![post.media]
+        } else {
+            vec![]
+        };
+
+        (
+            Subpost {
+                code: post.code,
+                author: Author {
+                    username: post.user.username,
+                    pfp: post.user.profile_pic_url,
+                    verified: post.user.is_verified,
+                },
+                date: post.taken_at.into(),
+                body: post.caption.text,
+                media: attached
+                    .into_iter()
+                    .filter_map(RawMedia::into_media)
+                    .collect(),
+                likes: post.like_count,
+            },
+            post.text_post_app_info.reply_to_author.username,
+        )
+    }
+}
+
+/// Reads every post inside a list of threads, in order
+pub(crate) fn posts(edges: &Value) -> Vec<Item> {
+    let items = edges
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|edge| edge.pointer("/node/thread_items")?.as_array())
+        .flatten()
+        .cloned()
+        .collect();
+
+    read_all::<ThreadItem>("post", items)
+        .into_iter()
+        .map(Item::from)
+        .collect()
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct RawUser {
+    pub(crate) id: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub(crate) full_name: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub(crate) biography: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub(crate) is_verified: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    pub(crate) follower_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    profile_pic_url: String,
+    #[serde(default, deserialize_with = "lenient")]
+    hd_profile_pic_versions: Vec<Value>,
+}
+
+impl RawUser {
+    /// The profile picture with the highest quality, which is the last one
+    pub(crate) fn pfp(&mut self) -> String {
+        let versions = std::mem::take(&mut self.hd_profile_pic_versions);
+
+        match read_all::<Link>("profile picture", versions).pop() {
+            Some(picture) => picture.url,
+            None => std::mem::take(&mut self.profile_pic_url),
+        }
+    }
+}
+
+/// Reads the links in a user's profile
+pub(crate) fn links(links: &Value) -> Vec<String> {
+    read_all::<Link>(
+        "profile link",
+        links.as_array().cloned().unwrap_or_default(),
+    )
+    .into_iter()
+    .map(|link| link.url)
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn picture(name: &str, width: u32, height: u32) -> Value {
+        json!({ "url": name, "width": width, "height": height })
+    }
+
+    // A post with everything, changed with the given fields
+    fn post(changes: Value) -> Value {
+        let mut post = json!({
+            "code": "abc",
+            "user": { "username": "ana", "profile_pic_url": "pfp", "is_verified": true },
+            "taken_at": 1,
+            "caption": { "text": "hi" },
+            "like_count": 5,
+            "carousel_media": null,
+            "image_versions2": { "candidates": [] },
+            "video_versions": null,
+            "accessibility_caption": null,
+            "text_post_app_info": { "reply_to_author": { "username": "leo" } },
+        });
+        for (key, value) in changes.as_object().unwrap() {
+            post[key] = value.clone();
+        }
+
+        json!({ "post": post })
+    }
+
+    fn read(items: Vec<Value>) -> Vec<Item> {
+        posts(&json!([{ "node": { "thread_items": items } }]))
+    }
+
+    #[test]
+    fn reads_a_whole_post() {
+        let (post, reply_to) = read(vec![post(json!({}))]).remove(0);
+
+        assert_eq!((post.code.as_str(), post.body.as_str()), ("abc", "hi"));
+        assert_eq!((post.date, post.likes), (1, 5));
+        assert_eq!(post.author.username, "ana");
+        assert_eq!(post.author.pfp, "pfp");
+        assert!(post.author.verified && post.media.is_empty());
+        assert_eq!(reply_to, "leo");
+    }
+
+    #[test]
+    fn odd_posts_do_not_affect_the_rest() {
+        let good = post(json!({ "code": "good" }));
+        let posts = read(vec![
+            json!(null),
+            json!({}),
+            json!({ "post": { "code": "x" } }),
+            post(json!({ "user": null })),
+            post(json!({ "taken_at": "yesterday" })),
+            post(json!({ "taken_at": u64::MAX })),
+            good,
+        ]);
+
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].0.code, "good");
+        for edges in [json!(null), json!({}), json!([{}, null, { "node": null }])] {
+            assert!(super::posts(&edges).is_empty());
+        }
+    }
+
+    #[test]
+    fn odd_fields_are_left_empty() {
+        for odd in [json!(null), json!("x"), json!(7), json!([1]), json!({})] {
+            let fields = json!({
+                "caption": odd, "like_count": odd, "carousel_media": odd, "image_versions2": odd,
+                "video_versions": odd, "accessibility_caption": odd, "text_post_app_info": odd,
+                "user": { "username": "ana", "profile_pic_url": odd, "is_verified": odd },
+            });
+            assert_eq!(read(vec![post(fields)]).len(), 1, "{odd}");
+        }
+    }
+
+    #[test]
+    fn picks_media() {
+        let sizes = json!({ "candidates": [
+            picture("big", 1000, 500), picture("crop", 500, 500),
+            picture("mid", 600, 300), picture("small", 200, 100),
+        ]});
+        let carousel = json!([
+            { "image_versions2": sizes, "accessibility_caption": "a cat" },
+            { "image_versions2": { "candidates": [] } },
+            { "image_versions2": sizes, "video_versions": [{ "url": "video" }] },
+            { "image_versions2": { "candidates": [{ "url": "no size" }] } },
+            null,
+        ]);
+        let media = read(vec![post(json!({ "carousel_media": carousel }))])
+            .remove(0)
+            .0
+            .media;
+        let found: Vec<_> = media
+            .iter()
+            .map(|m| (m.content.as_str(), m.thumbnail.as_str(), m.alt.as_deref()))
+            .collect();
+
+        assert_eq!(
+            found,
+            [
+                ("big", "mid", Some("a cat")),
+                ("video", "mid", None),
+                ("no size", "no size", None),
+            ]
+        );
+        assert!(matches!(media[1].kind, MediaKind::Video));
+
+        let single = read(vec![post(json!({ "image_versions2": sizes }))]).remove(0);
+        assert_eq!(single.0.media.len(), 1);
+    }
+
+    #[test]
+    fn reads_users() {
+        let mut user: RawUser = serde_json::from_value(json!({
+            "id": "1", "full_name": null, "hd_profile_pic_versions": [],
+            "profile_pic_url": "small",
+        }))
+        .unwrap();
+        assert_eq!(user.pfp(), "small");
+
+        user.hd_profile_pic_versions = vec![json!({ "url": "a" }), json!({ "url": "b" })];
+        assert_eq!(user.pfp(), "b");
+        assert_eq!(links(&json!([{ "url": "a" }, {}, null])), ["a"]);
+        assert!(links(&json!(null)).is_empty());
+    }
+}

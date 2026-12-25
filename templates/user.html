@@ -15,8 +15,10 @@
 	<meta property="og:type" content="profile">
 	<meta property="og:title" content="{{response.User.name}} (@{{request}})">
 	<meta property="og:description" content="{{response.User.bio}}">
-	<meta property="og:image" content="{{response.User.pfp}}">
-	<meta property="og:image:alt" content="Profile picture for user @{{request}}">
+	{%- if response.User.pfp -%}
+		<meta property="og:image" content="{{response.User.pfp}}">
+		<meta property="og:image:alt" content="Profile picture for user @{{request}}">
+	{%- endif -%}
 	<meta property="og:url" content="{{ base_url | safe }}/@{{request}}">
 	<meta property="og:first_name" content="{{response.User.name}}">
 	<meta property="og:username" content="@{{request}}">
@@ -25,7 +27,9 @@
 {% block body %}
 	<div class="user-profile">
 		{# Embed user's profile picture #}
-		<img class="user-pfp" src="{{response.User.pfp}}">
+		{%- if response.User.pfp -%}
+			<img class="user-pfp" src="{{response.User.pfp}}">
+		{%- endif -%}
 		<div class="user-info">
 			{# Display title, which includes the user's display name and verification badge, if applicable #}
 			<div class="user-title">

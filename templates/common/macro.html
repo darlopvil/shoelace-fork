@@ -42,7 +42,9 @@
 {% macro post(post, clickable) %}
 	<div class="post">
 		<div class="post-header">
-			<img class="post-pfp" src="{{post.author.pfp}}">
+			{%- if post.author.pfp -%}
+				<img class="post-pfp" src="{{post.author.pfp}}">
+			{%- endif -%}
 			<a class="post-username" href="/@{{post.author.username}}">@{{post.author.username}}</a>
 			{# Add verification badge if user is verified #}
 			{%- if post.author.verified -%}

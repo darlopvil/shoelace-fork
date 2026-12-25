@@ -16,8 +16,6 @@ pub enum SpoolsError {
     RequestError(reqwest::Error),
     #[error("couldn't build client")]
     ClientError,
-    #[error("couldn't build subpost")]
-    SubpostError,
 }
 
 /// Possible objects to be fetched on a request. Used for errors.

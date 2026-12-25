@@ -42,6 +42,11 @@ lazy_static! {
 // Stores media URLs
 #[tracing::instrument(err(Display), skip(url, data))]
 pub(crate) async fn store(url: &str, data: Data<ShoelaceData>) -> Result<String, Error> {
+    // Some users have no picture
+    if url.is_empty() {
+        return Ok(String::new());
+    }
+
     // Generates hash for URL in CDN
     let hash = Blake2s256::digest(url.as_bytes());
     let hashstring = URL_SAFE.encode(hash).to_string();

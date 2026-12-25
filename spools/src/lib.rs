@@ -19,6 +19,7 @@
 mod error;
 mod media;
 mod post;
+mod raw;
 mod threads;
 mod user;
 

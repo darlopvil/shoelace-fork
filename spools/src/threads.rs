@@ -2,12 +2,13 @@ use std::iter::repeat_with;
 
 use crate::{
     error::{SpoolsError, Types},
-    media::Media,
     post::{Post, Subpost},
-    user::{Author, User},
+    raw::{self, RawUser},
+    user::User,
 };
 use reqwest::{header, Client, StatusCode};
 use serde_json::Value;
+use tracing::warn;
 
 /// Threads pseudo-client
 ///
@@ -17,18 +18,6 @@ use serde_json::Value;
 #[derive(Debug, Clone)]
 pub struct Threads {
     client: Client,
-}
-
-// Implement internal trait to ease unwrapping strings
-trait ValueString {
-    fn clean_string(&self) -> String;
-}
-
-impl ValueString for Value {
-    /// Convert serialized JSON string into clean std::String
-    fn clean_string(&self) -> String {
-        self.as_str().unwrap_or("").to_string()
-    }
 }
 
 impl Threads {
@@ -148,95 +137,6 @@ impl Threads {
         }
     }
 
-    /// Deserialize the JSON query for a post
-    fn build_subpost(&self, query: &Value) -> Result<Subpost, SpoolsError> {
-        if let Some(post) = query.pointer("/post") {
-            let code = post
-                .pointer("/code")
-                .unwrap()
-                .as_str()
-                .to_owned()
-                .unwrap()
-                .to_string();
-
-            let author = Author {
-                username: post.pointer("/user/username").unwrap().clean_string(),
-
-                pfp: post
-                    .pointer("/user/profile_pic_url")
-                    .unwrap()
-                    .clean_string(),
-
-                verified: post
-                    .pointer("/user/is_verified")
-                    .unwrap()
-                    .as_bool()
-                    .to_owned()
-                    .unwrap(),
-            };
-
-            // Get the post's date
-            let date = post
-                .pointer("/taken_at")
-                .unwrap()
-                .as_u64()
-                .to_owned()
-                .unwrap();
-
-            // Get the post's body
-            let maybe_req = post.pointer("/caption/text");
-
-            let body: String;
-
-            if let Some(maybe_body) = maybe_req {
-                if let Value::String(string) = maybe_body {
-                    body = string.as_str().to_owned().to_string();
-                } else {
-                    return Err(SpoolsError::InvalidResponse);
-                }
-            } else {
-                body = String::new();
-            }
-
-            // Checks for array types
-            let image_location = post
-                .pointer("/image_versions2/candidates")
-                .unwrap_or(&Value::Null);
-            let carousel_location = post.pointer("/carousel_media").unwrap_or(&Value::Null);
-
-            // Define media variables
-            let mut media: Vec<Media> = vec![];
-
-            // Check where media could be, if there is any
-            if carousel_location.is_array() {
-                // Carousel media
-                media = carousel_location
-                    .as_array()
-                    .unwrap()
-                    .clone()
-                    .iter_mut()
-                    .map(|node| Media::from(node.clone()).unwrap())
-                    .collect();
-            } else if image_location.is_array()
-                && !image_location.as_array().unwrap_or(&vec![]).is_empty()
-            {
-                // Singular media
-                media.push(Media::from(post.clone())?)
-            }
-
-            Ok(Subpost {
-                code,
-                author,
-                date,
-                body,
-                media,
-                likes: post["like_count"].as_u64().unwrap_or(0),
-            })
-        } else {
-            Err(SpoolsError::InvalidResponse)
-        }
-    }
-
     /// Fetch user information
     pub async fn fetch_user(&self, tag: &str) -> Result<User, SpoolsError> {
         // Threads only finds usernames in lowercase
@@ -263,91 +163,34 @@ impl Threads {
             });
         }
 
-        // Defines empty values
-        let mut name: String = String::new();
-        let mut pfp: String = String::new();
-        let mut bio: String = String::new();
-        let mut links: Vec<String> = vec![];
+        let mut user: RawUser =
+            serde_json::from_value(parent.clone()).map_err(|_| SpoolsError::InvalidResponse)?;
+        let id_var = format!("\"userID\":\"{}\"", user.id);
 
-        // These variables need to be fetched as str, otherwise they'll be wrapped in explicit quote marks
-        let unquot: Vec<String> = ["id", "full_name", "biography"]
-            .iter()
-            .map(|var| parent[var].clean_string())
-            .collect();
-
-        // Fetches profile picture
-        let pfp_location = parent
-            .pointer("/hd_profile_pic_versions")
-            .unwrap_or(&Value::Null);
-
-        // Gets the highest quality version of the profile pic
-        if let Value::Array(versions) = &pfp_location {
-            pfp = versions[versions.len() - 1]["url"].clean_string();
-        }
-
-        // Sets name and bio values if applicable
-        if !unquot[1].is_empty() {
-            name.clone_from(&unquot[1])
-        }
-
-        if !unquot[2].is_empty() {
-            bio.clone_from(&unquot[2])
-        }
-
-        // Executes request to get additional information through the user ID
-        let id_var = format!("\"userID\":\"{}\"", unquot[0]);
-        let id_resp = cloned.query(&id_var, "25253062544340717").await?;
-
-        // Gets user's bio links
-        let links_parent = id_resp
-            .pointer("/data/user/bio_links")
-            .unwrap_or(&Value::Null);
-
-        if let Value::Array(link_array) = &links_parent {
-            links = link_array
-                .iter()
-                .map(|link| link["url"].clean_string())
-                .collect()
-        }
+        // Executes request to get user's bio links. The profile is still useful without them
+        let links = match cloned.query(&id_var, "25253062544340717").await {
+            Ok(resp) => raw::links(resp.pointer("/data/user/bio_links").unwrap_or(&Value::Null)),
+            Err(err) => {
+                warn!("Skipped the links of a profile: {err}");
+                vec![]
+            }
+        };
 
         // Executes a request to get the user's posts
-        let cloned: Threads = self.clone();
-        let post_var = format!("\"userID\":\"{}\"", unquot[0]);
-        let post_resp = cloned.query(&post_var, "7357407954367176").await?;
-
-        // Gets user's posts
-        let edges = post_resp
+        let resp = cloned.query(&id_var, "7357407954367176").await?;
+        let edges = resp
             .pointer("/data/mediaData/edges")
             .unwrap_or(&Value::Null);
 
-        let posts: Vec<Subpost> = if let Value::Array(nodes) = &edges {
-            nodes
-                .iter()
-                .flat_map(|node| {
-                    let thread_items = node.pointer("/node/thread_items").unwrap();
-
-                    thread_items
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|bit| self.build_subpost(bit).unwrap())
-                })
-                .collect()
-        } else {
-            vec![]
-        };
-
         Ok(User {
-            id: unquot[0]
-                .parse::<u64>()
-                .map_err(|_| SpoolsError::InvalidResponse)?,
-            name,
-            pfp,
-            bio,
+            id: user.id.parse().map_err(|_| SpoolsError::InvalidResponse)?,
+            pfp: user.pfp(),
+            name: user.full_name,
+            bio: user.biography,
             links,
-            verified: parent["is_verified"].as_bool().unwrap_or(false),
-            followers: parent["follower_count"].as_u64().unwrap_or(0),
-            posts,
+            verified: user.is_verified,
+            followers: user.follower_count,
+            posts: raw::posts(edges).into_iter().map(|post| post.0).collect(),
         })
     }
 
@@ -365,39 +208,8 @@ impl Threads {
         let check = resp.pointer("/data/data/edges");
         let post: Post;
 
-        if let Some(Value::Array(content)) = check {
-            // Meta wrapping stuff in arrays -.-
-            let subposts: Vec<(Subpost, String)> = content
-                .clone()
-                .iter_mut()
-                .flat_map(|node| {
-                    if let Value::Array(thread_items) =
-                        &node.pointer("/node/thread_items").unwrap_or(&Value::Null)
-                    {
-                        thread_items
-                            .to_owned()
-                            .iter()
-                            .map(|post| {
-                                let builder = Threads::new().unwrap();
-
-                                let result = builder
-                                    .build_subpost(post)
-                                    .map_err(|_| SpoolsError::SubpostError)
-                                    .unwrap();
-
-                                let rel = post
-                                    .pointer("/post/text_post_app_info/reply_to_author/username")
-                                    .unwrap_or(&Value::Null)
-                                    .clean_string();
-
-                                (result, rel)
-                            })
-                            .collect::<Vec<(Subpost, String)>>()
-                    } else {
-                        vec![]
-                    }
-                })
-                .collect();
+        if let Some(edges @ Value::Array(_)) = check {
+            let subposts = raw::posts(edges);
 
             if let Some(out) = subposts.iter().find(|post| post.0.code == code) {
                 let slices: Vec<_> = subposts

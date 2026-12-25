@@ -112,6 +112,11 @@ async fn main() -> std::io::Result<()> {
             format!("shoelace={}", config.logging.level)
                 .parse()
                 .map_err(|err| io::Error::new(ErrorKind::Other, err))?,
+        )
+        .add_directive(
+            format!("spools={}", config.logging.level)
+                .parse()
+                .map_err(|err| io::Error::new(ErrorKind::Other, err))?,
         );
 
     // Initialize logging registry
