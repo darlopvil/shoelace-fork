@@ -17,10 +17,10 @@
   {%- if response.Post.media | length > 0 -%}
     {%- set object = response.Post.media | first -%}
     {%- if object.kind == "Image" -%}
-      <meta property="og:image" content="{{object.content | safe }}">
+      <meta property="og:image" content="{{object.content}}">
       <meta property="og:image:alt" content="{{object.alt}}">
     {%- else -%}
-      <meta property="og:video" content="{{object.content | safe }}">
+      <meta property="og:video" content="{{object.content}}">
     {%- endif -%}
   {%- endif -%}
   <meta property="og:url" content="{{base_url | safe}}/t/{{request}}">

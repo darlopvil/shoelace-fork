@@ -51,6 +51,7 @@ include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 lazy_static! {
     pub(crate) static ref TEMPLATES: Tera = {
         let mut tera = Tera::default();
+        tera.register_filter("rich_text", common::text::RichText);
 
         // Fetches templates from included template directory
         let templates: Vec<(&str, &str)> = TEMPLATES_DIR

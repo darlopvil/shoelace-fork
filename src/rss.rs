@@ -1,4 +1,4 @@
-use crate::{req, ShoelaceData};
+use crate::{common::text::to_html, req, ShoelaceData};
 use actix_web::{
     get,
     http::header::ContentType,
@@ -33,7 +33,7 @@ pub(crate) async fn user(
                             date.format("%Y-%m-%d")
                         ))
                         .link(format!("{}/t/{}", store.base_url, post.code))
-                        .description(post.body.clone())
+                        .description(to_html(&post.body, &store.base_url))
                         .author(format!("@{}", post.author.username))
                         .pub_date(date.to_rfc2822())
                         .build()
@@ -50,7 +50,7 @@ pub(crate) async fn user(
             let channel = ChannelBuilder::default()
                 .title(format!("{} (@{})", response.name, user.clone()))
                 .link(format!("{}/@{}", store.base_url, user.clone()))
-                .description(response.bio)
+                .description(to_html(&response.bio, &store.base_url))
                 .image(pfp)
                 .items(items)
                 .build();

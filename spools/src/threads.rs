@@ -239,6 +239,9 @@ impl Threads {
 
     /// Fetch user information
     pub async fn fetch_user(&self, tag: &str) -> Result<User, SpoolsError> {
+        // Threads only finds usernames in lowercase
+        let tag = tag.to_lowercase();
+
         // Executes request to get user info from the username
         let variables = format!("\"username\":\"{}\"", tag);
         let cloned = self.clone();

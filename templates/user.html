@@ -15,7 +15,7 @@
 	<meta property="og:type" content="profile">
 	<meta property="og:title" content="{{response.User.name}} (@{{request}})">
 	<meta property="og:description" content="{{response.User.bio}}">
-	<meta property="og:image" content="{{response.User.pfp | safe }}">
+	<meta property="og:image" content="{{response.User.pfp}}">
 	<meta property="og:image:alt" content="Profile picture for user @{{request}}">
 	<meta property="og:url" content="{{ base_url | safe }}/@{{request}}">
 	<meta property="og:first_name" content="{{response.User.name}}">
@@ -45,14 +45,16 @@
 			
 			{# Add user's bio, if filled #}
 			{%- if response.User.bio | length > 0 -%}
-				<p class="user-bio">{{ response.User.bio | linebreaksbr | safe }}</p>
+				<p class="user-bio">{{ response.User.bio | rich_text }}</p>
 			{%- endif -%}
 		
-			{# Add user's links #}
+			{# Add user's links. Anything that isn't a web address, such as a script, is left out #}
 			{%- for link in response.User.links -%}
+			{%- if link is starting_with("https://") or link is starting_with("http://") -%}
 				<div class="user-links">
 					<a href="{{ link }}">{{ link | trim_start_matches(pat="http://") | trim_start_matches(pat="https://") | trim_end_matches(pat="/") }}</a>
 				</div>
+			{%- endif -%}
 			{%- endfor -%}
 		</div>
 	</div>
