@@ -1,24 +1,17 @@
 pub(crate) mod error;
-pub(crate) mod keystore;
 
 pub(crate) use error::Error;
-pub(crate) use keystore::{Backends, Keystore};
 
 use crate::ShoelaceData;
-use actix_web::{
-    body::SizedStream,
-    get,
-    http::header,
-    web::{Data, Path},
-    HttpRequest, HttpResponse,
-};
-use base64::{engine::general_purpose::URL_SAFE, Engine as _};
-use blake2::{Blake2s256, Digest};
+use actix_web::{body::SizedStream, get, http::header, web::Data, HttpRequest, HttpResponse};
 use futures::stream::try_unfold;
-use reqwest::{Client, Response, StatusCode};
+use reqwest::{redirect::Policy, Client, Response, StatusCode, Url};
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::Semaphore, time::timeout};
-use tracing::info;
+use tracing::warn;
+
+// Where Threads keeps its pictures and videos. Nothing else can be requested through the proxy
+const HOSTS: [&str; 2] = [".cdninstagram.com", ".fbcdn.net"];
 
 // Threads doesn't accept files bigger than 1 GB
 const MAX_SIZE: u64 = 1024 * 1024 * 1024;
@@ -33,49 +26,69 @@ lazy_static! {
     // hold back the others
     static ref CLIENT: Client = Client::builder()
         .http1_only()
+        // Some videos are redirected to another host, which has to be one of theirs too
+        .redirect(Policy::custom(|attempt| {
+            if attempt.previous().len() > 3 || !is_allowed(attempt.url()) {
+                attempt.error("redirected too many times, or outside of Threads")
+            } else {
+                attempt.follow()
+            }
+        }))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .build()
         .expect("Couldn't build the media client");
 }
 
-// Stores media URLs
-#[tracing::instrument(err(Display), skip(url, data))]
-pub(crate) async fn store(url: &str, data: Data<ShoelaceData>) -> Result<String, Error> {
-    // Some users have no picture
-    if url.is_empty() {
-        return Ok(String::new());
+fn is_allowed(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url
+            .host_str()
+            .is_some_and(|host| HOSTS.iter().any(|allowed| host.ends_with(allowed)))
+}
+
+// Turns the URL of a file into a link to this instance, which carries the whole URL. There's
+// nothing to remember, so links work after a restart, and keeping the original path lets other
+// software recognize pictures by their extension.
+pub(crate) fn link(url: &str, data: &ShoelaceData) -> String {
+    if url.is_empty() || !data.proxy {
+        return url.to_string();
     }
 
-    // Generates hash for URL in CDN
-    let hash = Blake2s256::digest(url.as_bytes());
-    let hashstring = URL_SAFE.encode(hash).to_string();
-    let hash_url = format!("{}/proxy/{}", data.base_url, hashstring.clone());
+    match Url::parse(url) {
+        Ok(url) if is_allowed(&url) => {
+            let query = url.query().map(|query| format!("?{query}"));
 
-    // Find which keystore is being used
-    let result = match &data.store {
-        // Internal keystore
-        Keystore::Internal(store) => {
-            let mut lock = store.lock().await;
-            lock.insert(hashstring.clone(), url.to_string());
-            Ok(hash_url)
+            format!(
+                "{}/proxy/{}{}{}",
+                data.base_url,
+                url.host_str().unwrap_or_default(),
+                url.path(),
+                query.unwrap_or_default()
+            )
         }
-        Keystore::None => Ok(url.to_string()),
-    };
-
-    if !matches!(&data.store, Keystore::None) {
-        info!(
-            "Spawned hash {}{}",
-            &hashstring,
-            if data.log_cdn {
-                format!(" -> {}", url)
-            } else {
-                String::from("")
-            }
-        );
+        // The visitor must never contact other sites without knowing
+        other => {
+            let host = other
+                .ok()
+                .and_then(|url| url.host_str().map(String::from))
+                .unwrap_or_default();
+            warn!("Left out a file from an unknown host: {host}");
+            String::new()
+        }
     }
+}
 
-    result
+// Finds the URL that a link carries
+fn target(req: &HttpRequest) -> Option<Url> {
+    let (_, file) = req.uri().path_and_query()?.as_str().split_once("/proxy/")?;
+
+    Url::parse(&format!("https://{file}"))
+        .ok()
+        .filter(is_allowed)
 }
 
 // Reads the range that the visitor asked for. Only a single one is supported, as browsers do
@@ -181,32 +194,30 @@ async fn stream(url: &str, range: Option<&str>) -> Result<HttpResponse, Error> {
 
 // Proxies media from Threads
 #[tracing::instrument(err(Display), skip_all)]
-#[get("/{image}")]
+#[get("/{file:.*}")]
 pub(crate) async fn serve(
     req: HttpRequest,
-    path: Path<String>,
     data: Data<ShoelaceData>,
 ) -> Result<HttpResponse, Error> {
-    let url: String = match &data.store {
-        Keystore::Internal(store) => {
-            // Lock hash map
-            let lock = store.lock().await;
+    if !data.proxy {
+        return Err(Error::NoProxy);
+    }
 
-            match lock.get(&path.into_inner()) {
-                Some(object) => object.to_owned(),
-                None => return Err(Error::ObjectNotFound),
-            }
-        }
-        Keystore::None => return Err(Error::NoProxy),
-    };
+    let url = target(&req).ok_or(Error::ObjectNotFound)?;
 
-    stream(&url, range(&req)).await
+    stream(url.as_str(), range(&req)).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{body::to_bytes, rt, test::TestRequest, web, App, HttpServer};
+    use actix_web::{
+        body::to_bytes,
+        rt,
+        test::TestRequest,
+        web::{self, Path},
+        App, HttpServer,
+    };
 
     // Pretends to be the CDN, with a 1000 byte file for each path
     async fn cdn(req: HttpRequest, path: Path<String>) -> HttpResponse {
@@ -234,6 +245,9 @@ mod tests {
                     MAX_SIZE + 1,
                     futures::stream::pending::<Result<web::Bytes, Error>>(),
                 )),
+            "moved" => HttpResponse::Found()
+                .insert_header(("Location", "/photo"))
+                .finish(),
             _ => HttpResponse::NotFound().finish(),
         }
     }
@@ -289,9 +303,79 @@ mod tests {
         let error = stream(&format!("{cdn}/huge"), None).await.unwrap_err();
         assert!(matches!(error, Error::TooLarge));
 
+        // Redirects can't leave Threads either
+        let error = stream(&format!("{cdn}/moved"), None).await.unwrap_err();
+        assert!(matches!(error, Error::Endpoint(error) if error.is_redirect()));
+
         // The address of the CDN stays private
         let error = stream(&format!("{cdn}/missing"), None).await.unwrap_err();
         assert!(!error.to_string().contains("127.0.0.1"), "{error}");
+    }
+
+    #[test]
+    fn links_carry_the_url() {
+        let mut data = ShoelaceData {
+            proxy: true,
+            base_url: String::from("https://shoelace.example"),
+            rev: String::new(),
+            rss: false,
+        };
+
+        for url in [
+            "https://scontent-mad2-1.cdninstagram.com/v/t51/1_n.jpg?stp=a_b&oh=00_Af&oe=6%3D",
+            "https://video.fsvq2-1.fna.fbcdn.net/o1/v/AQ.mp4?efg=eyJ2Ijp9&a[]=1",
+            "https://scontent.cdninstagram.com/plain.jpg",
+        ] {
+            let link = link(url, &data);
+            assert!(link.starts_with("https://shoelace.example/proxy/"));
+
+            let path = link.strip_prefix("https://shoelace.example").unwrap();
+            let req = TestRequest::get().uri(path).to_http_request();
+            assert_eq!(target(&req).unwrap().as_str(), url);
+        }
+
+        for url in [
+            "",
+            "nothing",
+            "https://example.org/a.jpg",
+            "http://a.cdninstagram.com/a.jpg",
+        ] {
+            assert_eq!(link(url, &data), "", "{url}");
+        }
+
+        data.proxy = false;
+        assert_eq!(
+            link("https://a.fbcdn.net/a", &data),
+            "https://a.fbcdn.net/a"
+        );
+    }
+
+    #[test]
+    fn only_reaches_threads() {
+        for path in [
+            "/proxy/",
+            "/proxy/AbC-_9=",
+            "/proxy/example.org/a.jpg",
+            "/proxy/cdninstagram.com.example.org/a.jpg",
+            "/proxy/evilcdninstagram.com/a.jpg",
+            "/proxy/example.org%23.cdninstagram.com/a.jpg",
+            "/proxy/example.org%5C.cdninstagram.com/a.jpg",
+            "/proxy/a:b@a.cdninstagram.com/a.jpg",
+            "/proxy/a.cdninstagram.com@example.org/a.jpg",
+            "/proxy/a.cdninstagram.com:22/a.jpg",
+            "/proxy/127.0.0.1/a.jpg",
+            "/proxy//a.cdninstagram.com/../../example.org/a.jpg",
+            "/proxy/example.org/?.cdninstagram.com",
+        ] {
+            let req = TestRequest::get().uri(path).to_http_request();
+            let found = target(&req);
+            assert!(
+                found.as_ref().is_none_or(|url| {
+                    url.host_str() == Some("a.cdninstagram.com") && path.starts_with("/proxy//a.")
+                }),
+                "{path} -> {found:?}"
+            );
+        }
     }
 
     #[test]

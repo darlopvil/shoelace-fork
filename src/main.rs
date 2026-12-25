@@ -8,7 +8,6 @@ mod front;
 mod proxy;
 mod rss;
 
-pub(crate) use common::config;
 pub(crate) use common::error::Error;
 pub(crate) use common::req;
 use tracing_log::LogTracer;
@@ -17,12 +16,11 @@ use tracing_log::LogTracer;
 mod test;
 
 // Main application begins here
-use crate::common::config::{Settings, Tls};
+use crate::common::config::{Backends, Settings, Tls};
 use actix_web::{dev::ServiceResponse, middleware::Logger, web, App, HttpServer};
 use actix_web_static_files::ResourceFiles;
 use git_version::git_version;
 use include_dir::{include_dir, Dir};
-use proxy::Keystore;
 use std::{
     fs::File,
     io::{self, BufReader, ErrorKind},
@@ -36,8 +34,7 @@ use tracing_subscriber::{fmt::Layer, prelude::*, EnvFilter, Registry};
 // Define application data
 #[derive(Debug)]
 pub(crate) struct ShoelaceData {
-    pub(crate) store: Keystore,
-    pub(crate) log_cdn: bool,
+    pub(crate) proxy: bool,
     pub(crate) base_url: String,
     pub(crate) rev: String,
     pub(crate) rss: bool,
@@ -153,10 +150,8 @@ async fn main() -> std::io::Result<()> {
 
     // Assigns application data
     let data = web::Data::new(ShoelaceData {
-        // Proxy backends
-        store: Keystore::new(config.proxy),
-        // CDN logging setting
-        log_cdn: config.logging.log_cdn,
+        // Whether media goes through this instance
+        proxy: config.proxy.backend != Backends::None,
         // Base URL
         base_url: config.server.base_url.clone(),
         // Git/Cargo revision
@@ -171,6 +166,10 @@ async fn main() -> std::io::Result<()> {
     // Notify administrator if any endpoints are disabled
     if !config.endpoint.frontend {
         warn!("Frontend has been disabled");
+    }
+
+    if !data.proxy {
+        warn!("Proxy has been disabled. Visitors will load media from Threads directly");
     }
 
     if !config.endpoint.api {

@@ -1,20 +1,27 @@
 use crate::{proxy, Error, ShoelaceData};
 use actix_web::web::Data;
-use futures::future::join_all;
-use spools::{Media, Post, Threads, User};
+use spools::{Media, Post, Subpost, Threads, User};
 
 lazy_static! {
     // Every visit shares the same client, and with it its open connections
     static ref THREADS: Threads = Threads::new().expect("Couldn't build the Threads client");
 }
 
-// Common function for storing media structs
-async fn media_store(media: &mut Media, store: Data<ShoelaceData>) -> Result<(), proxy::Error> {
-    media.content = proxy::store(&media.content, store.to_owned()).await?;
+// Makes the attachments of a post go through this instance
+fn proxy_media(media: &mut Vec<Media>, data: &ShoelaceData) {
+    for file in media.iter_mut() {
+        file.content = proxy::link(&file.content, data);
+        file.thumbnail = proxy::link(&file.thumbnail, data);
+    }
 
-    media.thumbnail = proxy::store(&media.thumbnail, store.to_owned()).await?;
+    media.retain(|file| !file.content.is_empty());
+}
 
-    Ok(())
+fn proxy_posts(posts: &mut [Subpost], data: &ShoelaceData) {
+    for post in posts {
+        post.author.pfp = proxy::link(&post.author.pfp, data);
+        proxy_media(&mut post.media, data);
+    }
 }
 
 // Fetches a user, and proxies its media
@@ -23,25 +30,13 @@ pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User
     // Fetch user
     let mut resp = THREADS.fetch_user(&user).await?;
 
-    // Proxy user's profile picture
-    let pfp = proxy::store(resp.pfp.as_str(), store.to_owned()).await?;
-    resp.pfp.clone_from(&pfp);
+    // Every post should have the same profile picture
+    for post in resp.posts.iter_mut() {
+        post.author.pfp.clone_from(&resp.pfp);
+    }
 
-    // Proxy posts
-    join_all(resp.posts.iter_mut().map(|sub| {
-        // All of these posts should have the same profile picture
-        sub.author.pfp.clone_from(&pfp);
-
-        // Objects
-        async {
-            join_all(sub.media.iter_mut().map(|object| async {
-                media_store(object, store.to_owned()).await?;
-                Ok::<(), proxy::Error>(())
-            }))
-            .await;
-        }
-    }))
-    .await;
+    resp.pfp = proxy::link(&resp.pfp, &store);
+    proxy_posts(&mut resp.posts, &store);
 
     Ok(resp)
 }
@@ -52,47 +47,10 @@ pub(crate) async fn post(post: String, store: Data<ShoelaceData>) -> Result<Post
     // Fetch post
     let mut resp = THREADS.fetch_post(&post).await?;
 
-    // Proxy author's profile picture
-    resp.author.pfp = proxy::store(&resp.author.pfp, store.to_owned()).await?;
-
-    // Oroxy post's media
-    join_all(resp.media.iter_mut().map(|object| async {
-        media_store(object, store.to_owned()).await?;
-        Ok::<(), proxy::Error>(())
-    }))
-    .await;
-
-    // Proxy media in parents
-    join_all(resp.parents.iter_mut().map(|sub| async {
-        // Profile picture
-        sub.author.pfp = proxy::store(&sub.author.pfp, store.to_owned()).await?;
-
-        // Objects
-        join_all(sub.media.iter_mut().map(|object| async {
-            media_store(object, store.to_owned()).await?;
-            Ok::<(), proxy::Error>(())
-        }))
-        .await;
-
-        Ok::<(), proxy::Error>(())
-    }))
-    .await;
-
-    // Proxy media in replies
-    join_all(resp.replies.iter_mut().map(|sub| async {
-        // Profile picture
-        sub.author.pfp = proxy::store(&sub.author.pfp, store.to_owned()).await?;
-
-        // Objects
-        join_all(sub.media.iter_mut().map(|object| async {
-            media_store(object, store.to_owned()).await?;
-            Ok::<(), proxy::Error>(())
-        }))
-        .await;
-
-        Ok::<(), proxy::Error>(())
-    }))
-    .await;
+    resp.author.pfp = proxy::link(&resp.author.pfp, &store);
+    proxy_media(&mut resp.media, &store);
+    proxy_posts(&mut resp.parents, &store);
+    proxy_posts(&mut resp.replies, &store);
 
     Ok(resp)
 }

@@ -23,9 +23,9 @@ api=true
 rss=true
 
 [proxy]
-# Proxy backend. Valid options are:
-# - none: Disable the media proxy. Not recommended if frontend is enabled
-# - internal: Stores values in memory. Destroys itself after stopping Shoelace.
+# How visitors get pictures and videos. Valid options are:
+# - internal: Through this instance.
+# - none: Directly from Threads, which will know who they are. Not recommended.
 backend="internal"
 
 [logging]
@@ -38,8 +38,6 @@ backend="internal"
 level = "info"
 # Whether to log the IP of an incoming connection
 log_ips = false
-# Whether to log what URLs are being assigned to each hash
-log_cdn = false
 # Store logs in a text file
 store = false
 # Where to store the logs in that case

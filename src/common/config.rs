@@ -1,6 +1,5 @@
 use std::env;
 
-use crate::proxy::Backends;
 use config::{Config, ConfigError, Environment, File};
 use serde::Deserialize;
 use std::fs::metadata;
@@ -44,6 +43,13 @@ pub(crate) struct Endpoint {
     pub(crate) rss: bool,
 }
 
+// Whether pictures and videos go through this instance
+#[derive(Debug, Deserialize, PartialEq)]
+pub(crate) enum Backends {
+    None,
+    Internal,
+}
+
 // Proxy settings
 #[derive(Debug, Deserialize)]
 pub(crate) struct Proxy {
@@ -56,7 +62,6 @@ pub(crate) struct Logging {
     pub(crate) level: String,
 
     pub(crate) log_ips: bool,
-    pub(crate) log_cdn: bool,
 
     pub(crate) store: bool,
     pub(crate) output: String,
@@ -89,7 +94,6 @@ impl Settings {
             .set_default("proxy.backend", "internal")?
             .set_default("logging.level", "info")?
             .set_default("logging.log_ips", false)?
-            .set_default("logging.log_cdn", false)?
             .set_default("logging.store", false)?
             .set_default("logging.output", "")?;
 

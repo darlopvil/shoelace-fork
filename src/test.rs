@@ -1,12 +1,9 @@
 use crate::{api, front, proxy, ShoelaceData};
 use actix_web::{test, web, App};
 use spools::{Post, User};
-use std::collections::HashMap;
-use tokio::sync::Mutex;
 
 const TEST_APP_DATA: ShoelaceData = ShoelaceData {
-    store: crate::proxy::Keystore::None,
-    log_cdn: false,
+    proxy: false,
     base_url: String::new(),
     rev: String::new(),
     rss: false,
@@ -97,14 +94,13 @@ async fn post_api() {
 // Tests proxy
 #[actix_web::test]
 async fn proxy() {
-    // Creates an environment using the user API and the proxy with an internal backend
+    // Creates an environment using the user API and the proxy
     let app = test::init_service(
         App::new()
             .service(api::user)
             .service(web::scope("/proxy").service(proxy::serve))
             .app_data(web::Data::new(ShoelaceData {
-                store: crate::proxy::Keystore::Internal(Mutex::new(HashMap::new())),
-                log_cdn: false,
+                proxy: true,
                 base_url: "".to_string(),
                 rev: String::new(),
                 rss: false,
@@ -112,7 +108,7 @@ async fn proxy() {
     )
     .await;
 
-    // Requests a user through the API, in order to generate a media hash to check
+    // Requests a user through the API, in order to get a media link to check
     let api_req = test::TestRequest::get().uri("/user/zuck").to_request();
     let api_resp: User = test::call_and_read_body_json(&app, api_req).await;
 
