@@ -29,6 +29,7 @@ impl ResponseError for Error {
             Self::ObjectNotFound => StatusCode::NOT_FOUND,
             Self::NotMedia | Self::TooLarge => StatusCode::BAD_GATEWAY,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Endpoint(val) if val.is_timeout() => StatusCode::GATEWAY_TIMEOUT,
             Self::Endpoint(val) => {
                 if let Some(status) = val.status() {
                     match status {

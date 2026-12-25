@@ -42,13 +42,11 @@ struct ErrorResponse {
 impl Error {
     pub(crate) fn into_plaintext(self) -> actix_web::Error {
         match self {
-            Error::Threads(spools_err) => {
-                if let SpoolsError::NotFound(_) = spools_err {
-                    error::ErrorNotFound(spools_err)
-                } else {
-                    error::ErrorInternalServerError(spools_err)
-                }
-            }
+            Error::Threads(spools_err) => match spools_err {
+                SpoolsError::NotFound(_) => error::ErrorNotFound(spools_err),
+                SpoolsError::Timeout => error::ErrorGatewayTimeout(spools_err),
+                _ => error::ErrorInternalServerError(spools_err),
+            },
             _ => error::ErrorInternalServerError(self),
         }
     }
@@ -99,6 +97,7 @@ impl error::ResponseError for Error {
     fn status_code(&self) -> StatusCode {
         match self {
             Error::Threads(SpoolsError::NotFound(_)) | Error::NotFound => StatusCode::NOT_FOUND,
+            Error::Threads(SpoolsError::Timeout) => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

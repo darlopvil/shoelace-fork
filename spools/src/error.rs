@@ -14,6 +14,8 @@ pub enum SpoolsError {
     ResponseError(String),
     #[error("unable to fetch request: {0}")]
     RequestError(reqwest::Error),
+    #[error("Threads took too long to answer")]
+    Timeout,
     #[error("couldn't build client")]
     ClientError,
 }
@@ -37,6 +39,25 @@ impl fmt::Display for Types {
 }
 
 impl SpoolsError {
+    /// For requests that got no response. The URL is left out, since it can include what the
+    /// visitor is reading
+    pub(crate) fn from_request(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            SpoolsError::Timeout
+        } else {
+            SpoolsError::RequestError(error.without_url())
+        }
+    }
+
+    /// For responses that couldn't be read
+    pub(crate) fn from_body(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            SpoolsError::Timeout
+        } else {
+            SpoolsError::InvalidResponse
+        }
+    }
+
     pub(crate) fn deserialize_error(response: Value) -> Self {
         let maybe_error = response.pointer("/errors");
 

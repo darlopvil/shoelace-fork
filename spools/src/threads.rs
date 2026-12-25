@@ -1,4 +1,4 @@
-use std::iter::repeat_with;
+use std::{iter::repeat_with, time::Duration};
 
 use crate::{
     error::{SpoolsError, Types},
@@ -10,11 +10,17 @@ use reqwest::{header, Client, StatusCode};
 use serde_json::Value;
 use tracing::warn;
 
+/// Longest wait for a request. Opening a profile takes three in a row, so it can wait for 30 seconds
+/// at most.
+const TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Threads pseudo-client
 ///
 /// All requests to the Threads API are done through [`Threads`] methods, which run the requests
 /// through a [`reqwest::Client`] prefilled with the correct headers and keys Threads wants us to
 /// comply with.
+///
+/// It keeps its connections open, so it's better to create one and share it.
 #[derive(Debug, Clone)]
 pub struct Threads {
     client: Client,
@@ -39,6 +45,12 @@ impl Threads {
                 .user_agent(
                     "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0",
                 )
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(TIMEOUT)
+                // Finds out that a connection is dead while a request waits, so that the next one
+                // opens another instead of waiting for the same
+                .http2_keep_alive_interval(Duration::from_secs(5))
+                .http2_keep_alive_timeout(TIMEOUT)
                 .build()
                 .map_err(|_| SpoolsError::ClientError)?,
         })
@@ -80,12 +92,9 @@ impl Threads {
             .header("X-FB-LSD", lsd)
             .send()
             .await
-            .map_err(SpoolsError::RequestError)?;
+            .map_err(SpoolsError::from_request)?;
 
-        let deser = resp
-            .json::<Value>()
-            .await
-            .map_err(|_| SpoolsError::InvalidResponse)?;
+        let deser = resp.json::<Value>().await.map_err(SpoolsError::from_body)?;
 
         Ok(deser)
     }
@@ -98,14 +107,11 @@ impl Threads {
             .header("Sec-Fetch-Node", "navigate")
             .send()
             .await
-            .map_err(SpoolsError::RequestError)?;
+            .map_err(SpoolsError::from_request)?;
 
         match fetch.error_for_status() {
             Ok(fetch) => {
-                let resp = fetch
-                    .text()
-                    .await
-                    .map_err(|_| SpoolsError::InvalidResponse)?;
+                let resp = fetch.text().await.map_err(SpoolsError::from_body)?;
 
                 // Finds the ID, located in a meta tag containing JSON data
                 let id_location = resp.find("post_id");

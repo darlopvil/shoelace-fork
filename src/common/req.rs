@@ -3,6 +3,11 @@ use actix_web::web::Data;
 use futures::future::join_all;
 use spools::{Media, Post, Threads, User};
 
+lazy_static! {
+    // Every visit shares the same client, and with it its open connections
+    static ref THREADS: Threads = Threads::new().expect("Couldn't build the Threads client");
+}
+
 // Common function for storing media structs
 async fn media_store(media: &mut Media, store: Data<ShoelaceData>) -> Result<(), proxy::Error> {
     media.content = proxy::store(&media.content, store.to_owned()).await?;
@@ -16,8 +21,7 @@ async fn media_store(media: &mut Media, store: Data<ShoelaceData>) -> Result<(),
 #[tracing::instrument(err(Display), skip(user, store), fields(error))]
 pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User, Error> {
     // Fetch user
-    let thread = Threads::new()?;
-    let mut resp = thread.fetch_user(&user).await?;
+    let mut resp = THREADS.fetch_user(&user).await?;
 
     // Proxy user's profile picture
     let pfp = proxy::store(resp.pfp.as_str(), store.to_owned()).await?;
@@ -46,8 +50,7 @@ pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User
 #[tracing::instrument(err(Display), skip(post, store), fields(error))]
 pub(crate) async fn post(post: String, store: Data<ShoelaceData>) -> Result<Post, Error> {
     // Fetch post
-    let thread = Threads::new()?;
-    let mut resp = thread.fetch_post(&post).await?;
+    let mut resp = THREADS.fetch_post(&post).await?;
 
     // Proxy author's profile picture
     resp.author.pfp = proxy::store(&resp.author.pfp, store.to_owned()).await?;
