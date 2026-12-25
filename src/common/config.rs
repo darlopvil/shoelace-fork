@@ -48,13 +48,6 @@ pub(crate) struct Endpoint {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Proxy {
     pub(crate) backend: Backends,
-    pub(crate) redis: Option<Redis>,
-}
-
-// Redis settings
-#[derive(Debug, Deserialize)]
-pub(crate) struct Redis {
-    pub(crate) uri: String,
 }
 
 // Logging settings

@@ -148,9 +148,7 @@ async fn main() -> std::io::Result<()> {
     // Assigns application data
     let data = web::Data::new(ShoelaceData {
         // Proxy backends
-        store: Keystore::new(config.proxy)
-            .await
-            .map_err(|err| io::Error::new(ErrorKind::ConnectionRefused, err))?,
+        store: Keystore::new(config.proxy),
         // CDN logging setting
         log_cdn: config.logging.log_cdn,
         // Base URL

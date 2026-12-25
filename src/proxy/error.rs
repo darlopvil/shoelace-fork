@@ -1,8 +1,6 @@
 use actix_web::{error::ResponseError, http::StatusCode, HttpResponse};
 use thiserror::Error;
 
-use crate::proxy::keystore::Backends;
-
 /// Defines proxy errors
 #[derive(Error, Debug)]
 pub(crate) enum Error {
@@ -14,17 +12,6 @@ pub(crate) enum Error {
     Endpoint(#[from] reqwest::Error),
     #[error("Unable to identify mime type")]
     UnidentifiableMime,
-    #[error("Keystore error: {0}")]
-    Keystore(#[from] KeystoreError),
-}
-
-// Defines keystore errors
-#[derive(Error, Debug)]
-pub(crate) enum KeystoreError {
-    #[error("{0}")]
-    RedisError(#[from] redis::RedisError),
-    #[error("invalid config for {0}")]
-    InvalidConfig(Backends),
 }
 
 // Defines plaintext error responses for proxy

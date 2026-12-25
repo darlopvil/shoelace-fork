@@ -1,0 +1,11 @@
+services:
+  shoelace:
+    build: .
+    image: shoelace:local
+    container_name: shoelace
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # Folder with shoelace.toml. Start from contrib/shoelace.toml.
+      - ./data:/data:ro

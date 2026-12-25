@@ -1,18 +1,24 @@
-# Nix builder
-FROM nixpkgs/nix-flakes:latest AS builder
+FROM rust:1.100.1-slim-trixie AS builder
 
-COPY . /tmp/build
-WORKDIR /tmp/build
+# Parallel compiler processes. Two keep the build under 1 GB of memory.
+ARG JOBS=2
 
-RUN nix build
+WORKDIR /src
+COPY . .
 
-RUN mkdir /tmp/nix-store-closure
-RUN cp -R $(nix-store -qR result/) /tmp/nix-store-closure
+# The cache mounts keep the compiled dependencies between builds, so a change
+# in Shoelace only recompiles Shoelace.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked --jobs "$JOBS" \
+    && install -s -D target/release/shoelace /out/shoelace
 
-FROM scratch
+FROM debian:trixie-slim
 
-WORKDIR /app
+COPY --from=builder /out/shoelace /usr/local/bin/shoelace
 
-COPY --from=builder /tmp/nix-store-closure /nix/store
-COPY --from=builder /tmp/build/result /app
-CMD ["/app/bin/shoelace"]
+USER 1000:1000
+WORKDIR /data
+ENV SHOELACE_CONFIG=/data/shoelace.toml
+EXPOSE 8080
+CMD ["shoelace"]

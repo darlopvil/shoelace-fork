@@ -26,14 +26,7 @@ rss=true
 # Proxy backend. Valid options are:
 # - none: Disable the media proxy. Not recommended if frontend is enabled
 # - internal: Stores values in memory. Destroys itself after stopping Shoelace.
-# - redis: Stores values in a Redis server. Higher performance. Requires additional software
 backend="internal"
-
-[proxy.redis]
-# URI for Redis server.
-# - TCP: redis://[<username>][:<password>@]<hostname>[:port][/<db>]
-# - Unix socket: redis+unix:///<path>[?db=<db>[&pass=<password>][&user=<username>]]
-uri="redis://127.0.0.1/"
 
 [logging]
 # Sets log level, for both stdout and logfiles. Valid levels are:
