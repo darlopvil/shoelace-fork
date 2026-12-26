@@ -5,7 +5,8 @@ pub(crate) use error::Error;
 use crate::{common::limit::Client, ShoelaceData};
 use actix_web::{body::SizedStream, get, http::header, web::Data, HttpRequest, HttpResponse};
 use futures::stream::try_unfold;
-use reqwest::{redirect::Policy, Response, StatusCode, Url};
+use reqwest::Url;
+use spools::{Answer, MediaKind, Threads};
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::Semaphore, time::timeout};
 use tracing::warn;
@@ -16,28 +17,14 @@ pub(crate) const HOSTS: [&str; 2] = [".cdninstagram.com", ".fbcdn.net"];
 // Threads doesn't accept files bigger than 1 GB
 const MAX_SIZE: u64 = 1024 * 1024 * 1024;
 
+// Some videos are redirected to another host
+const MAX_REDIRECTS: usize = 3;
+
 // Files sent at the same time. The rest wait for their turn
 const MAX_DOWNLOADS: usize = 64;
 
 lazy_static! {
     static ref DOWNLOADS: Arc<Semaphore> = Arc::new(Semaphore::new(MAX_DOWNLOADS));
-
-    // With HTTP/1.1 every file has its own connection, so one that a visitor reads slowly doesn't
-    // hold back the others
-    static ref CLIENT: reqwest::Client = reqwest::Client::builder()
-        .http1_only()
-        // Some videos are redirected to another host, which has to be one of theirs too
-        .redirect(Policy::custom(|attempt| {
-            if attempt.previous().len() > 3 || !is_allowed(attempt.url()) {
-                attempt.error("redirected too many times, or outside of Threads")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(30))
-        .build()
-        .expect("Couldn't build the media client");
 }
 
 fn is_allowed(url: &Url) -> bool {
@@ -107,49 +94,76 @@ fn is_media(content_type: &str) -> bool {
     (kind.starts_with("image/") || kind.starts_with("video/")) && !kind.contains("svg")
 }
 
+// Asks for a file, wherever it is among the hosts of Threads
+async fn open(
+    threads: &Threads,
+    mut url: Url,
+    kind: MediaKind,
+    range: Option<&str>,
+) -> Result<Answer, Error> {
+    for _ in 0..=MAX_REDIRECTS {
+        let answer = threads.fetch_file(&url, kind.clone(), range).await?;
+        if !(300..=399).contains(&answer.status()) {
+            return Ok(answer);
+        }
+
+        url = answer
+            .header("location")
+            .and_then(|to| url.join(to).ok())
+            .filter(is_allowed)
+            .ok_or(Error::Redirected)?;
+    }
+
+    Err(Error::Redirected)
+}
+
 // Sends a file as it arrives, without ever having it whole in memory
-async fn stream(url: &str, range: Option<&str>) -> Result<HttpResponse, Error> {
+async fn stream(threads: &Threads, url: Url, range: Option<&str>) -> Result<HttpResponse, Error> {
     let turn = timeout(Duration::from_secs(30), DOWNLOADS.clone().acquire_owned())
         .await
         .map_err(|_| Error::Busy)?
         .map_err(|_| Error::Busy)?;
 
-    // Pipes request to CDN
-    let mut request = CLIENT.get(url);
-    if let Some(range) = range {
-        request = request.header(reqwest::header::RANGE, range);
-    }
-
-    // Errors leave out the URL, since visitors and logs would see it
-    let media = request.send().await.map_err(reqwest::Error::without_url)?;
-    let from_cdn = |name: &str| media.headers().get(name)?.to_str().ok().map(String::from);
+    let kind = if url.path().ends_with(".mp4") {
+        MediaKind::Video
+    } else {
+        MediaKind::Image
+    };
+    let media = open(threads, url, kind, range).await?;
+    let from_cdn = |name: &str| media.header(name).map(String::from);
     let content_range = from_cdn("content-range");
 
-    if media.status() == StatusCode::RANGE_NOT_SATISFIABLE {
-        let mut response = HttpResponse::RangeNotSatisfiable();
-        if let Some(value) = content_range {
-            response.insert_header((header::CONTENT_RANGE, value));
+    let partial = match media.status() {
+        200 => false,
+        206 => true,
+        416 => {
+            let mut response = HttpResponse::RangeNotSatisfiable();
+            if let Some(value) = content_range {
+                response.insert_header((header::CONTENT_RANGE, value));
+            }
+            return Ok(response.finish());
         }
-        return Ok(response.finish());
-    }
+        status => return Err(Error::Refused(status)),
+    };
 
     let content_type = from_cdn("content-type").unwrap_or_default();
     let cache_control = from_cdn("cache-control");
-    let media = media
-        .error_for_status()
-        .map_err(reqwest::Error::without_url)?;
 
     if !is_media(&content_type) {
         return Err(Error::NotMedia);
     }
 
-    let size = media.content_length();
+    let size = media.size();
     if size.is_some_and(|size| size > MAX_SIZE) {
         return Err(Error::TooLarge);
     }
 
+    // Browsers always ask for videos with a range. Whoever didn't gets the same file, but whole
+    let whole = |value: &str| {
+        range.is_none() && size.is_some_and(|size| value.ends_with(&format!("/{size}")))
+    };
     let mut response = match content_range {
-        Some(value) if media.status() == StatusCode::PARTIAL_CONTENT => {
+        Some(value) if partial && !whole(&value) => {
             let mut response = HttpResponse::PartialContent();
             response.insert_header((header::CONTENT_RANGE, value));
             response
@@ -170,10 +184,8 @@ async fn stream(url: &str, range: Option<&str>) -> Result<HttpResponse, Error> {
     // The turn is given back once the body ends or the visitor leaves
     let body = try_unfold(
         (media, turn, 0),
-        |(mut media, turn, sent): (Response, _, u64)| async move {
-            let chunk = media.chunk().await.map_err(reqwest::Error::without_url)?;
-
-            Ok::<_, Error>(match chunk {
+        |(mut media, turn, sent): (Answer, _, u64)| async move {
+            Ok::<_, Error>(match media.chunk().await? {
                 Some(chunk) => {
                     let sent = sent + chunk.len() as u64;
                     if sent > MAX_SIZE {
@@ -209,7 +221,7 @@ pub(crate) async fn serve(
         .spend(client, 1)
         .map_err(Error::TooManyRequests)?;
 
-    stream(url.as_str(), range(&req)).await
+    stream(&data.threads, url, range(&req)).await
 }
 
 #[cfg(test)]
@@ -232,13 +244,19 @@ mod tests {
                 .content_type("image/jpeg")
                 .insert_header(("Cache-Control", "max-age=1209600"))
                 .body(file),
-            "video" if req.headers().get("Range").unwrap() == "bytes=990-" => {
+            "whole.mp4" if req.headers().get("Range").unwrap() == "bytes=0-" => {
+                HttpResponse::PartialContent()
+                    .content_type("video/mp4")
+                    .insert_header(("Content-Range", "bytes 0-999/1000"))
+                    .body(file)
+            }
+            "video.mp4" if req.headers().get("Range").unwrap() == "bytes=990-" => {
                 HttpResponse::PartialContent()
                     .content_type("video/mp4")
                     .insert_header(("Content-Range", "bytes 990-999/1000"))
                     .body(file[990..].to_vec())
             }
-            "video" => HttpResponse::RangeNotSatisfiable()
+            "video.mp4" => HttpResponse::RangeNotSatisfiable()
                 .insert_header(("Content-Range", "bytes */1000"))
                 .finish(),
             "page" => HttpResponse::Ok().content_type("text/html").body(file),
@@ -254,6 +272,12 @@ mod tests {
                 .finish(),
             _ => HttpResponse::NotFound().finish(),
         }
+    }
+
+    // Asks the pretend CDN for a file
+    async fn get(cdn: &str, file: &str, range: Option<&str>) -> Result<HttpResponse, Error> {
+        let url = Url::parse(&format!("{cdn}/{file}")).unwrap();
+        stream(&Threads::new().unwrap(), url, range).await
     }
 
     // Starts the pretend CDN and returns its address
@@ -272,7 +296,7 @@ mod tests {
     async fn streams_media() {
         let cdn = start_cdn();
 
-        let photo = stream(&format!("{cdn}/photo"), None).await.unwrap();
+        let photo = get(&cdn, "photo", None).await.unwrap();
         assert_eq!(photo.status(), 200);
         for (name, value) in [
             ("content-type", "image/jpeg"),
@@ -283,7 +307,7 @@ mod tests {
         }
         assert_eq!(to_bytes(photo.into_body()).await.unwrap().len(), 1000);
 
-        let part = stream(&format!("{cdn}/video"), Some("bytes=990-")).await;
+        let part = get(&cdn, "video.mp4", Some("bytes=990-")).await;
         let part = part.unwrap();
         assert_eq!(part.status(), 206);
         assert_eq!(
@@ -292,7 +316,14 @@ mod tests {
         );
         assert_eq!(to_bytes(part.into_body()).await.unwrap().len(), 10);
 
-        let outside = stream(&format!("{cdn}/video"), Some("bytes=5000-")).await;
+        // Without a range, nobody expects a part
+        let whole = get(&cdn, "whole.mp4", None).await.unwrap();
+        assert_eq!(whole.status(), 200);
+        assert!(whole.headers().get("content-range").is_none());
+        let asked = get(&cdn, "whole.mp4", Some("bytes=0-")).await.unwrap();
+        assert_eq!(asked.status(), 206);
+
+        let outside = get(&cdn, "video.mp4", Some("bytes=5000-")).await;
         assert_eq!(outside.unwrap().status(), 416);
     }
 
@@ -301,18 +332,19 @@ mod tests {
         let cdn = start_cdn();
 
         for file in ["page", "drawing"] {
-            let error = stream(&format!("{cdn}/{file}"), None).await.unwrap_err();
+            let error = get(&cdn, file, None).await.unwrap_err();
             assert!(matches!(error, Error::NotMedia), "{file}");
         }
-        let error = stream(&format!("{cdn}/huge"), None).await.unwrap_err();
+        let error = get(&cdn, "huge", None).await.unwrap_err();
         assert!(matches!(error, Error::TooLarge));
 
         // Redirects can't leave Threads either
-        let error = stream(&format!("{cdn}/moved"), None).await.unwrap_err();
-        assert!(matches!(error, Error::Endpoint(error) if error.is_redirect()));
+        let error = get(&cdn, "moved", None).await.unwrap_err();
+        assert!(matches!(error, Error::Redirected));
 
         // The address of the CDN stays private
-        let error = stream(&format!("{cdn}/missing"), None).await.unwrap_err();
+        let error = get(&cdn, "missing", None).await.unwrap_err();
+        assert!(matches!(error, Error::Refused(404)));
         assert!(!error.to_string().contains("127.0.0.1"), "{error}");
     }
 

@@ -3,6 +3,7 @@ use actix_web::{
     http::{header::RETRY_AFTER, StatusCode},
     HttpResponse,
 };
+use spools::SpoolsError;
 use thiserror::Error;
 
 /// Defines proxy errors
@@ -12,8 +13,12 @@ pub(crate) enum Error {
     NoProxy,
     #[error("This file doesn't exist")]
     ObjectNotFound,
-    #[error("Couldn't get the file from Threads: {0}")]
-    Endpoint(#[from] reqwest::Error),
+    #[error("{0}")]
+    Threads(#[from] SpoolsError),
+    #[error("Couldn't get the file from Threads: it answered with a {0}")]
+    Refused(u16),
+    #[error("Couldn't get the file from Threads: it sent it too far, or to another site")]
+    Redirected,
     #[error("Not an image or a video")]
     NotMedia,
     #[error("File is too large")]
@@ -37,21 +42,13 @@ impl ResponseError for Error {
 
     fn status_code(&self) -> StatusCode {
         match self {
-            Self::ObjectNotFound | Self::NoProxy => StatusCode::NOT_FOUND,
-            Self::NotMedia | Self::TooLarge => StatusCode::BAD_GATEWAY,
+            Self::ObjectNotFound | Self::NoProxy | Self::Refused(404 | 410) => {
+                StatusCode::NOT_FOUND
+            }
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
-            Self::Endpoint(val) if val.is_timeout() => StatusCode::GATEWAY_TIMEOUT,
-            Self::Endpoint(val) => {
-                if let Some(status) = val.status() {
-                    match status {
-                        reqwest::StatusCode::NOT_FOUND => StatusCode::NOT_FOUND,
-                        _ => StatusCode::BAD_GATEWAY,
-                    }
-                } else {
-                    StatusCode::BAD_GATEWAY
-                }
-            }
+            Self::Threads(SpoolsError::Timeout) => StatusCode::GATEWAY_TIMEOUT,
+            _ => StatusCode::BAD_GATEWAY,
         }
     }
 }

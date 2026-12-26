@@ -6,14 +6,16 @@ which no browser has. Shoelace chooses every header and their order. The
 sidecar only changes how the connection looks.
 
 Protocol: POST /fetch with JSON {"url", "method", "headers": [[name, value],
-...], "body", "client"}. The answer is the body as Threads sent it, already
-decompressed, with its status in Fetch-Status and its headers in Fetch-Headers,
-as a JSON list of [name, value]. When the request fails, the answer is a 502
-with JSON {"error"}.
+...], "body", "client", "stream"}. The answer is the body as Threads sent it,
+already decompressed, with its status in Fetch-Status and its headers in
+Fetch-Headers, as a JSON list of [name, value]. When the request fails, the
+answer is a 502 with JSON {"error"}. With "stream" the body is sent as it
+arrives, and only as fast as Shoelace reads it.
 
 A browser keeps its connections open and sends every request over them, so the
 sidecar does too. Each client that Shoelace names is a different browser, with
-its own connections. Cookies are up to Shoelace: the sidecar keeps none.
+its own connections. The exception is "stream", where each request opens one.
+Cookies are up to Shoelace: the sidecar keeps none.
 """
 
 import json
@@ -37,6 +39,9 @@ TIMEOUT = float(os.environ.get("TIMEOUT", "30"))
 PORT = int(os.environ.get("PORT", "35358"))
 MAX_REQUEST = 1 << 20
 
+# Without "stream", the whole body is in memory
+MAX_BODY = 64 << 20
+
 # Requests that a client can have at once. The rest wait for their turn
 MAX_SESSIONS = int(os.environ.get("MAX_SESSIONS", "6"))
 CLIENT_NAME = re.compile(r"[a-z]{1,16}")
@@ -51,6 +56,13 @@ def is_allowed(url):
     host = (parts.hostname or "").lower()
     return parts.scheme == "https" and any(
         host == allowed or host.endswith("." + allowed) for allowed in ALLOWED_HOSTS
+    )
+
+
+def new_session():
+    # Any thread can use it. By default, each one would connect again
+    return requests.Session(
+        impersonate=IMPERSONATE, default_headers=False, use_thread_local_curl=False
     )
 
 
@@ -70,10 +82,7 @@ class Pool:
             if self.idle:
                 return self.idle.pop()
             self.count += 1
-        # Any thread can use it. By default, each one would connect again
-        return requests.Session(
-            impersonate=IMPERSONATE, default_headers=False, use_thread_local_curl=False
-        )
+        return new_session()
 
     def give(self, session, broken):
         with self.free:
@@ -115,6 +124,8 @@ def send(session, request, stream):
             headers.append((name, value))
 
     session.curl_options = {CurlOpt.HTTPHEADER_ORDER: ",".join(order)}
+    if not stream:
+        session.curl_options[CurlOpt.MAXFILESIZE_LARGE] = MAX_BODY
     return session.request(
         request.get("method") or "GET",
         request["url"],
@@ -149,9 +160,9 @@ class Handler(BaseHTTPRequestHandler):
         self.fetch(request, pool(client))
 
     def fetch(self, request, sessions):
-        # Videos can be large, so they are sent as they arrive
-        stream = urlsplit(request["url"]).path.endswith(".mp4")
-        session = sessions.take()
+        # Someone can leave a video paused for hours, so these don't wait in line
+        stream = request.get("stream") is True
+        session = new_session() if stream else sessions.take()
         response = None
         broken = True
         started = False
@@ -166,8 +177,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Fetch-Status", str(response.status_code))
             self.send_header("Fetch-Headers", json.dumps(headers))
+            # With its size, Shoelace can tell if a file was cut
+            size = response.headers.get("content-length")
             if not stream:
-                self.send_header("Content-Length", str(len(response.content)))
+                size = len(response.content)
+            elif "content-encoding" in response.headers:
+                size = None
+            if size is not None:
+                self.send_header("Content-Length", str(size))
             self.end_headers()
             for chunk in response.iter_content() if stream else [response.content]:
                 self.wfile.write(chunk)
@@ -178,9 +195,12 @@ class Handler(BaseHTTPRequestHandler):
             if not started:
                 self.answer(502, {"error": f"{type(error).__name__}: {error}"})
         finally:
-            if stream and response is not None:
-                response.close()
-            sessions.give(session, broken)
+            if stream:
+                if response is not None:
+                    response.close()
+                session.close()
+            else:
+                sessions.give(session, broken)
 
     def do_GET(self):
         if self.path == "/health":

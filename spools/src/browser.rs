@@ -1,8 +1,9 @@
 //! Requests as Firefox sends them for a visitor without an account: the same headers in the same
 //! order, and the cookies that Threads gave before.
 
-use crate::error::SpoolsError;
-use reqwest::{Client, Url};
+use crate::{error::SpoolsError, media::MediaKind};
+use bytes::Bytes;
+use reqwest::{Client, Response, Url};
 use serde_json::{json, Value};
 use std::{sync::Mutex, time::Duration};
 use tracing::warn;
@@ -10,23 +11,46 @@ use tracing::warn;
 /// Longest wait for a request
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Longest wait for a piece of a file. The sidecar gives up a bit before
+const MEDIA_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// Redirections that are followed, one by one
 const MAX_REDIRECTS: usize = 3;
 
-/// What Threads answered
-#[derive(Debug, Default)]
-struct Answer {
+/// What Threads answered. The body arrives little by little, so nothing keeps a large file whole
+#[derive(Debug)]
+pub struct Answer {
     status: u16,
     headers: Vec<(String, String)>,
-    body: String,
+    response: Response,
 }
 
 impl Answer {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn status(&self) -> u16 {
+        self.status
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
+    }
+
+    /// Size of the body, if it's known
+    pub fn size(&self) -> Option<u64> {
+        self.response.content_length()
+    }
+
+    /// Next piece of the body, or none at its end
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, SpoolsError> {
+        self.response.chunk().await.map_err(SpoolsError::from_body)
+    }
+
+    async fn text(self) -> Result<String, SpoolsError> {
+        let body = self.response.bytes().await;
+
+        Ok(String::from_utf8_lossy(&body.map_err(SpoolsError::from_body)?).into_owned())
     }
 }
 
@@ -87,6 +111,8 @@ impl Cookies {
 #[derive(Debug)]
 pub(crate) struct Browser {
     client: Client,
+    /// For pictures and videos, which can take as long as they need
+    media: Client,
     url: Url,
     sidecar: Option<String>,
     user_agent: String,
@@ -101,18 +127,31 @@ impl Browser {
         user_agent: String,
         language: String,
     ) -> Result<Browser, SpoolsError> {
-        let mut client = Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(TIMEOUT)
-            // Each address decides something, so they are read here
-            .redirect(reqwest::redirect::Policy::none());
-        if sidecar.is_some() {
-            // It's in the same machine or network
-            client = client.no_proxy();
-        }
+        let builder = || {
+            let client = Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                // Each address decides something, so they are read one by one
+                .redirect(reqwest::redirect::Policy::none());
+            if sidecar.is_some() {
+                // It's in the same machine or network
+                client.no_proxy()
+            } else {
+                client
+            }
+        };
 
         Ok(Browser {
-            client: client.build().map_err(|_| SpoolsError::ClientError)?,
+            client: builder()
+                .timeout(TIMEOUT)
+                .build()
+                .map_err(|_| SpoolsError::ClientError)?,
+            // With HTTP/1.1 every file has its own connection, so one that a visitor reads slowly
+            // doesn't hold back the others
+            media: builder()
+                .http1_only()
+                .read_timeout(MEDIA_TIMEOUT)
+                .build()
+                .map_err(|_| SpoolsError::ClientError)?,
             url,
             sidecar,
             user_agent,
@@ -129,7 +168,7 @@ impl Browser {
             let answer = self.send("GET", &url, self.page_headers(), None).await?;
 
             match answer.status {
-                200 => return Ok(Visit::Page(url.into(), answer.body)),
+                200 => return Ok(Visit::Page(url.into(), answer.text().await?)),
                 404 | 410 => return Ok(Visit::Missing),
                 429 => return Err(SpoolsError::RateLimited),
                 300..=399 => {}
@@ -189,13 +228,32 @@ impl Browser {
         if answer.status == 429 {
             return Err(SpoolsError::RateLimited);
         }
-        serde_json::from_str(&answer.body).map_err(|_| {
-            warn!(
-                "The {name} query got no JSON, but a {status}",
-                status = answer.status
-            );
+        let status = answer.status;
+        serde_json::from_str(&answer.text().await?).map_err(|_| {
+            warn!("The {name} query got no JSON, but a {status}");
             SpoolsError::InvalidResponse
         })
+    }
+
+    /// Asks for a picture or a video, as a page of Threads does
+    pub(crate) async fn open(
+        &self,
+        url: &Url,
+        kind: MediaKind,
+        range: Option<&str>,
+    ) -> Result<Answer, SpoolsError> {
+        let headers = self.media_headers(&kind, range);
+
+        match &self.sidecar {
+            Some(sidecar) => {
+                let request = json!({
+                    "url": url.as_str(), "headers": headers, "client": "media",
+                    "stream": matches!(kind, MediaKind::Video),
+                });
+                relay(&self.media, sidecar, &request).await
+            }
+            None => ask(&self.media, "GET", url, headers, None).await,
+        }
     }
 
     fn join(&self, path: &str) -> Result<Url, SpoolsError> {
@@ -283,6 +341,46 @@ impl Browser {
         headers
     }
 
+    fn media_headers(&self, kind: &MediaKind, range: Option<&str>) -> Vec<(&'static str, String)> {
+        let video = matches!(kind, MediaKind::Video);
+
+        let mut headers = self.common_headers(if video {
+            "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5"
+        } else {
+            "image/avif,image/jxl,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+        });
+        if video {
+            // They are never compressed, and Firefox says it further down
+            headers.retain(|(name, _)| *name != "Accept-Encoding");
+            headers.push(("Range", range.unwrap_or("bytes=0-").to_string()));
+        }
+        headers.extend([
+            ("Sec-Fetch-Storage-Access", String::from("none")),
+            (
+                "Referer",
+                format!("{}/", self.url.origin().ascii_serialization()),
+            ),
+            (
+                "Sec-Fetch-Dest",
+                String::from(if video { "video" } else { "image" }),
+            ),
+            ("Sec-Fetch-Mode", String::from("no-cors")),
+            ("Sec-Fetch-Site", String::from("cross-site")),
+        ]);
+        if video {
+            headers.push(("Accept-Encoding", String::from("identity")));
+        }
+        headers.extend([
+            (
+                "Priority",
+                String::from(if video { "u=4" } else { "u=5, i" }),
+            ),
+            ("TE", String::from("trailers")),
+        ]);
+
+        headers
+    }
+
     async fn send(
         &self,
         method: &'static str,
@@ -292,10 +390,13 @@ impl Browser {
     ) -> Result<Answer, SpoolsError> {
         let answer = match &self.sidecar {
             Some(sidecar) => {
-                self.send_through(sidecar, method, url, headers, body)
-                    .await?
+                let request = json!({
+                    "url": url.as_str(), "method": method, "headers": headers, "body": body,
+                    "client": "visitor",
+                });
+                relay(&self.client, sidecar, &request).await?
             }
-            None => self.send_directly(method, url, headers, body).await?,
+            None => ask(&self.client, method, url, headers, body).await?,
         };
 
         if let Ok(mut cookies) = self.cookies.lock() {
@@ -308,87 +409,70 @@ impl Browser {
 
         Ok(answer)
     }
-
-    async fn send_directly(
-        &self,
-        method: &'static str,
-        url: &Url,
-        headers: Vec<(&'static str, String)>,
-        body: Option<String>,
-    ) -> Result<Answer, SpoolsError> {
-        let mut request = match method {
-            "POST" => self.client.post(url.clone()),
-            _ => self.client.get(url.clone()),
-        };
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        if let Some(body) = body {
-            request = request.body(body);
-        }
-
-        let response = request.send().await.map_err(SpoolsError::from_request)?;
-        Ok(Answer {
-            status: response.status().as_u16(),
-            headers: response
-                .headers()
-                .iter()
-                .map(|(name, value)| {
-                    let value = String::from_utf8_lossy(value.as_bytes());
-                    (name.to_string(), value.into_owned())
-                })
-                .collect(),
-            body: read(response).await?,
-        })
-    }
-
-    async fn send_through(
-        &self,
-        sidecar: &str,
-        method: &'static str,
-        url: &Url,
-        headers: Vec<(&'static str, String)>,
-        body: Option<String>,
-    ) -> Result<Answer, SpoolsError> {
-        let request = json!({
-            "url": url.as_str(), "method": method, "headers": headers, "body": body,
-            "client": "visitor",
-        });
-        let response = self
-            .client
-            .post(sidecar)
-            .body(request.to_string())
-            .send()
-            .await
-            .map_err(SpoolsError::from_request)?;
-
-        let header = |name: &str| response.headers().get(name)?.to_str().ok();
-        let status = header("fetch-status").and_then(|status| status.parse().ok());
-        let headers = header("fetch-headers").and_then(|list| serde_json::from_str(list).ok());
-
-        if let (Some(status), Some(headers)) = (status, headers) {
-            let body = read(response).await?;
-            return Ok(Answer {
-                status,
-                headers,
-                body,
-            });
-        }
-
-        let reason = read(response).await?;
-        warn!("The sidecar couldn't reach Threads: {reason}");
-        Err(if reason.contains("Timeout") {
-            SpoolsError::Timeout
-        } else {
-            SpoolsError::SidecarError
-        })
-    }
 }
 
-async fn read(response: reqwest::Response) -> Result<String, SpoolsError> {
-    let body = response.bytes().await.map_err(SpoolsError::from_body)?;
+/// Sends a request on its own
+async fn ask(
+    client: &Client,
+    method: &'static str,
+    url: &Url,
+    headers: Vec<(&'static str, String)>,
+    body: Option<String>,
+) -> Result<Answer, SpoolsError> {
+    let mut request = match method {
+        "POST" => client.post(url.clone()),
+        _ => client.get(url.clone()),
+    };
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    if let Some(body) = body {
+        request = request.body(body);
+    }
 
-    Ok(String::from_utf8_lossy(&body).into_owned())
+    let response = request.send().await.map_err(SpoolsError::from_request)?;
+    Ok(Answer {
+        status: response.status().as_u16(),
+        headers: response
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                let value = String::from_utf8_lossy(value.as_bytes());
+                (name.to_string(), value.into_owned())
+            })
+            .collect(),
+        response,
+    })
+}
+
+/// Sends a request through the sidecar
+async fn relay(client: &Client, sidecar: &str, request: &Value) -> Result<Answer, SpoolsError> {
+    let response = client
+        .post(sidecar)
+        .body(request.to_string())
+        .send()
+        .await
+        .map_err(SpoolsError::from_request)?;
+
+    let header = |name: &str| response.headers().get(name)?.to_str().ok();
+    let status = header("fetch-status").and_then(|status| status.parse().ok());
+    let headers = header("fetch-headers").and_then(|list| serde_json::from_str(list).ok());
+
+    if let (Some(status), Some(headers)) = (status, headers) {
+        return Ok(Answer {
+            status,
+            headers,
+            response,
+        });
+    }
+
+    let reason = response.text().await.map_err(SpoolsError::from_body)?;
+    warn!("The sidecar couldn't reach Threads: {reason}");
+    Err(if reason.contains("Timeout") {
+        SpoolsError::Timeout
+    } else {
+        SpoolsError::SidecarError
+    })
 }
 
 #[cfg(test)]
@@ -451,6 +535,24 @@ mod tests {
             X-FB-Friendly-Name X-CSRFToken X-IG-App-ID X-FB-LSD Origin Cookie Sec-Fetch-Dest \
             Sec-Fetch-Mode Sec-Fetch-Site TE"
         );
+
+        let image = first.media_headers(&MediaKind::Image, Some("bytes=5-"));
+        assert!(image.contains(&("Referer", String::from("https://www.threads.com/"))));
+        assert_eq!(
+            names(image),
+            "User-Agent Accept Accept-Language Accept-Encoding Sec-Fetch-Storage-Access Referer \
+            Sec-Fetch-Dest Sec-Fetch-Mode Sec-Fetch-Site Priority TE"
+        );
+
+        for (range, sent) in [(None, "bytes=0-"), (Some("bytes=5-"), "bytes=5-")] {
+            let video = first.media_headers(&MediaKind::Video, range);
+            assert!(video.contains(&("Range", sent.to_string())));
+            assert_eq!(
+                names(video),
+                "User-Agent Accept Accept-Language Range Sec-Fetch-Storage-Access Referer \
+                Sec-Fetch-Dest Sec-Fetch-Mode Sec-Fetch-Site Accept-Encoding Priority TE"
+            );
+        }
 
         // Nothing could read a compressed answer
         assert!(!names(browser(false).page_headers()).contains("Accept-Encoding"));

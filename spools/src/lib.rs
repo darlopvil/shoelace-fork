@@ -25,6 +25,7 @@ mod raw;
 mod threads;
 mod user;
 
+pub use browser::Answer;
 pub use error::{SpoolsError, Types};
 pub use media::{Media, MediaKind};
 pub use post::{Post, Quote, Subpost};

@@ -1,6 +1,7 @@
 use crate::{
-    browser::{Browser, Visit},
+    browser::{Answer, Browser, Visit},
     error::{SpoolsError, Types},
+    media::MediaKind,
     page::Page,
     post::{Post, Subpost},
     raw::{self, RawUser},
@@ -204,6 +205,17 @@ impl Threads {
             return Err(SpoolsError::NotFound(Types::Post));
         }
         read_post(&page, id, code)
+    }
+
+    /// Fetch a picture or a video. Only videos have ranges. Redirects aren't followed, so that
+    /// whoever asks decides which addresses are fine
+    pub async fn fetch_file(
+        &self,
+        url: &Url,
+        kind: MediaKind,
+        range: Option<&str>,
+    ) -> Result<Answer, SpoolsError> {
+        self.browser.open(url, kind, range).await
     }
 }
 
