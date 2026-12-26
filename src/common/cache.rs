@@ -1,3 +1,4 @@
+use crate::Error;
 use spools::SpoolsError;
 use std::{
     collections::HashMap,
@@ -41,6 +42,16 @@ struct Answer<T> {
     valid_until: Option<Instant>,
 }
 
+impl<T> Answer<T> {
+    // The last copy, if it can still be shown
+    fn old(&self) -> Option<Arc<T>> {
+        self.value
+            .as_ref()
+            .filter(|(_, fetched)| fetched.elapsed() < MAX_AGE)
+            .map(|(value, _)| value.clone())
+    }
+}
+
 impl<T> Cache<T> {
     pub(crate) fn new() -> Self {
         Self {
@@ -49,36 +60,43 @@ impl<T> Cache<T> {
         }
     }
 
-    // Returns what's known about a key, and only fetches it when that's older than `max_age`
+    // Returns what's known about a key, and only fetches it when that's older than `max_age`. Before
+    // that, `charge` can refuse and say how many seconds are left to try again
     pub(crate) async fn get<F>(
         &self,
         key: &str,
         max_age: Duration,
+        charge: impl FnOnce() -> Result<(), u64>,
         fetch: impl FnOnce() -> F,
-    ) -> Result<Arc<T>, Arc<SpoolsError>>
+    ) -> Result<Arc<T>, Error>
     where
         F: Future<Output = Result<T, SpoolsError>>,
     {
         if max_age.is_zero() {
-            return fetch().await.map(Arc::new).map_err(Arc::new);
+            charge().map_err(Error::TooManyRequests)?;
+            return Ok(Arc::new(fetch().await.map_err(Arc::new)?));
         }
 
         let answer = self.entry(key);
         let mut answer = answer.lock().await;
 
         if answer.valid_until.is_none_or(|time| time <= Instant::now()) {
-            let result = match self.pause_left() {
-                Some(_) => Err(SpoolsError::RateLimited),
-                None => fetch().await,
+            let result = if self.pause_left().is_some() {
+                Err(SpoolsError::RateLimited)
+            } else {
+                // Only this client has to wait, so it isn't remembered for the rest
+                if let Err(seconds) = charge() {
+                    return answer.old().ok_or(Error::TooManyRequests(seconds));
+                }
+                fetch().await
             };
             self.update(&mut answer, result, max_age);
         }
 
         match (&answer.value, &answer.error) {
             (Some((value, _)), None) => Ok(value.clone()),
-            (Some((value, fetched)), Some(_)) if fetched.elapsed() < MAX_AGE => Ok(value.clone()),
-            (_, Some(error)) => Err(error.clone()),
-            (None, None) => Err(Arc::new(SpoolsError::InvalidResponse)),
+            (_, Some(error)) => answer.old().ok_or_else(|| error.clone().into()),
+            (None, None) => Err(Arc::new(SpoolsError::InvalidResponse).into()),
         }
     }
 
@@ -196,17 +214,30 @@ mod tests {
         }
     }
 
+    // Most tests have no limits
+    async fn get<F: Future<Output = Result<usize, SpoolsError>>>(
+        cache: &Cache<usize>,
+        key: &str,
+        max_age: Duration,
+        fetch: impl FnOnce() -> F,
+    ) -> Result<Arc<usize>, Arc<SpoolsError>> {
+        match cache.get(key, max_age, || Ok(()), fetch).await {
+            Ok(value) => Ok(value),
+            Err(Error::Threads(error)) => Err(error),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
     #[tokio::test]
     async fn simultaneous_visits_share_a_request() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        let visits = (0..50).map(|_| cache.get("ana", LONG, || threads.answer(None)));
+        let visits = (0..50).map(|_| get(&cache, "ana", LONG, || threads.answer(None)));
         for visit in join_all(visits).await {
             assert_eq!(*visit.unwrap(), 1);
         }
 
-        cache
-            .get("eva", LONG, || threads.answer(None))
+        get(&cache, "eva", LONG, || threads.answer(None))
             .await
             .unwrap();
         assert_eq!(threads.asked(), 2);
@@ -216,13 +247,12 @@ mod tests {
     async fn a_cancelled_visit_does_not_block_the_rest() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        let gone = cache.get("ana", LONG, || threads.answer(None));
+        let gone = get(&cache, "ana", LONG, || threads.answer(None));
         assert!(tokio::time::timeout(Duration::from_millis(1), gone)
             .await
             .is_err());
 
-        assert!(cache
-            .get("ana", LONG, || threads.answer(None))
+        assert!(get(&cache, "ana", LONG, || threads.answer(None))
             .await
             .is_ok());
     }
@@ -232,16 +262,14 @@ mod tests {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
         for expected in [1, 2] {
-            let value = cache.get("ana", SHORT, || threads.answer(None)).await;
+            let value = get(&cache, "ana", SHORT, || threads.answer(None)).await;
             assert_eq!(*value.unwrap(), expected);
             sleep(SHORT * 2).await;
         }
 
         // Zero turns it off
         for expected in [3, 4] {
-            let value = cache
-                .get("ana", Duration::ZERO, || threads.answer(None))
-                .await;
+            let value = get(&cache, "ana", Duration::ZERO, || threads.answer(None)).await;
             assert_eq!(*value.unwrap(), expected);
         }
     }
@@ -250,8 +278,11 @@ mod tests {
     async fn failures_are_shared_too() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        let visits =
-            (0..50).map(|_| cache.get("ana", LONG, || threads.answer(Some(SpoolsError::Timeout))));
+        let visits = (0..50).map(|_| {
+            get(&cache, "ana", LONG, || {
+                threads.answer(Some(SpoolsError::Timeout))
+            })
+        });
         for visit in join_all(visits).await {
             assert!(matches!(*visit.unwrap_err(), SpoolsError::Timeout));
         }
@@ -262,14 +293,13 @@ mod tests {
     async fn shows_the_old_copy_while_threads_fails() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        cache
-            .get("ana", SHORT, || threads.answer(None))
+        get(&cache, "ana", SHORT, || threads.answer(None))
             .await
             .unwrap();
         sleep(SHORT * 2).await;
 
         let failed = || threads.answer(Some(SpoolsError::Timeout));
-        assert_eq!(*cache.get("ana", SHORT, failed).await.unwrap(), 1);
+        assert_eq!(*get(&cache, "ana", SHORT, failed).await.unwrap(), 1);
         assert_eq!(threads.asked(), 2);
     }
 
@@ -277,15 +307,14 @@ mod tests {
     async fn forgets_what_was_deleted() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        cache
-            .get("ana", SHORT, || threads.answer(None))
+        get(&cache, "ana", SHORT, || threads.answer(None))
             .await
             .unwrap();
         sleep(SHORT * 2).await;
 
         for _ in 0..2 {
             let deleted = || threads.answer(Some(SpoolsError::NotFound(Types::User)));
-            let error = cache.get("ana", SHORT, deleted).await.unwrap_err();
+            let error = get(&cache, "ana", SHORT, deleted).await.unwrap_err();
             assert!(matches!(*error, SpoolsError::NotFound(_)));
         }
         assert_eq!(threads.asked(), 2);
@@ -295,21 +324,19 @@ mod tests {
     async fn a_rate_limit_stops_every_request() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
 
-        cache
-            .get("ana", SHORT, || threads.answer(None))
+        get(&cache, "ana", SHORT, || threads.answer(None))
             .await
             .unwrap();
         sleep(SHORT * 2).await;
 
         let limited = || threads.answer(Some(SpoolsError::RateLimited));
-        assert!(cache.get("eva", SHORT, limited).await.is_err());
+        assert!(get(&cache, "eva", SHORT, limited).await.is_err());
         assert_eq!(threads.asked(), 2);
 
-        let error = cache.get("leo", SHORT, || threads.answer(None)).await;
+        let error = get(&cache, "leo", SHORT, || threads.answer(None)).await;
         assert!(matches!(*error.unwrap_err(), SpoolsError::RateLimited));
         assert_eq!(
-            *cache
-                .get("ana", SHORT, || threads.answer(None))
+            *get(&cache, "ana", SHORT, || threads.answer(None))
                 .await
                 .unwrap(),
             1
@@ -322,9 +349,10 @@ mod tests {
         let cache = Cache::new();
 
         for i in 0..MAX_ENTRIES * 2 {
-            cache.get("first", LONG, || async { Ok(0) }).await.unwrap();
-            cache
-                .get(&i.to_string(), LONG, || async { Ok(i) })
+            get(&cache, "first", LONG, || async { Ok(0) })
+                .await
+                .unwrap();
+            get(&cache, &i.to_string(), LONG, || async { Ok(i) })
                 .await
                 .unwrap();
         }
@@ -332,5 +360,25 @@ mod tests {
         let entries = cache.entries.lock().unwrap();
         assert_eq!(entries.len(), MAX_ENTRIES);
         assert!(entries.contains_key("first"));
+    }
+
+    #[tokio::test]
+    async fn refusals_only_affect_one_client() {
+        let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
+        let visit = |allowed: Result<(), u64>| {
+            cache.get("ana", SHORT, move || allowed, || threads.answer(None))
+        };
+
+        assert!(matches!(
+            visit(Err(7)).await,
+            Err(Error::TooManyRequests(7))
+        ));
+        assert_eq!(*visit(Ok(())).await.unwrap(), 1);
+
+        // What's already known is for everyone, even when it's old
+        assert_eq!(*visit(Err(7)).await.unwrap(), 1);
+        sleep(SHORT * 2).await;
+        assert_eq!(*visit(Err(7)).await.unwrap(), 1);
+        assert_eq!(*visit(Ok(())).await.unwrap(), 2);
     }
 }

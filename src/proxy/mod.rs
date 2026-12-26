@@ -2,10 +2,10 @@ pub(crate) mod error;
 
 pub(crate) use error::Error;
 
-use crate::ShoelaceData;
+use crate::{common::limit::Client, ShoelaceData};
 use actix_web::{body::SizedStream, get, http::header, web::Data, HttpRequest, HttpResponse};
 use futures::stream::try_unfold;
-use reqwest::{redirect::Policy, Client, Response, StatusCode, Url};
+use reqwest::{redirect::Policy, Response, StatusCode, Url};
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::Semaphore, time::timeout};
 use tracing::warn;
@@ -24,7 +24,7 @@ lazy_static! {
 
     // With HTTP/1.1 every file has its own connection, so one that a visitor reads slowly doesn't
     // hold back the others
-    static ref CLIENT: Client = Client::builder()
+    static ref CLIENT: reqwest::Client = reqwest::Client::builder()
         .http1_only()
         // Some videos are redirected to another host, which has to be one of theirs too
         .redirect(Policy::custom(|attempt| {
@@ -197,6 +197,7 @@ async fn stream(url: &str, range: Option<&str>) -> Result<HttpResponse, Error> {
 #[get("/{file:.*}")]
 pub(crate) async fn serve(
     req: HttpRequest,
+    client: Client,
     data: Data<ShoelaceData>,
 ) -> Result<HttpResponse, Error> {
     if !data.proxy {
@@ -204,6 +205,9 @@ pub(crate) async fn serve(
     }
 
     let url = target(&req).ok_or(Error::ObjectNotFound)?;
+    data.files
+        .spend(client, 1)
+        .map_err(Error::TooManyRequests)?;
 
     stream(url.as_str(), range(&req)).await
 }
@@ -314,13 +318,8 @@ mod tests {
 
     #[test]
     fn links_carry_the_url() {
-        let mut data = ShoelaceData {
-            proxy: true,
-            base_url: String::from("https://shoelace.example"),
-            rev: String::new(),
-            rss: false,
-            max_age: Duration::ZERO,
-        };
+        let mut data = crate::test::data(true);
+        data.base_url = String::from("https://shoelace.example");
 
         for url in [
             "https://scontent-mad2-1.cdninstagram.com/v/t51/1_n.jpg?stp=a_b&oh=00_Af&oe=6%3D",

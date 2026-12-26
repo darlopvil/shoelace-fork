@@ -16,6 +16,7 @@ pub(crate) struct Settings {
     pub(crate) endpoint: Endpoint,
     pub(crate) proxy: Proxy,
     pub(crate) cache: Cache,
+    pub(crate) limits: Limits,
     pub(crate) logging: Logging,
 }
 
@@ -63,6 +64,15 @@ pub(crate) struct Cache {
     pub(crate) minutes: u32,
 }
 
+// Limits for each client
+#[derive(Debug, Deserialize)]
+pub(crate) struct Limits {
+    pub(crate) queries: u32,
+    pub(crate) queries_per_hour: u32,
+    pub(crate) files: u32,
+    pub(crate) files_per_minute: u32,
+}
+
 // Logging settings
 #[derive(Debug, Deserialize)]
 pub(crate) struct Logging {
@@ -100,6 +110,10 @@ impl Settings {
             .set_default("endpoint.rss", true)?
             .set_default("proxy.backend", "internal")?
             .set_default("cache.minutes", 10)?
+            .set_default("limits.queries", 60)?
+            .set_default("limits.queries_per_hour", 100)?
+            .set_default("limits.files", 600)?
+            .set_default("limits.files_per_minute", 300)?
             .set_default("logging.level", "info")?
             .set_default("logging.log_ips", false)?
             .set_default("logging.store", false)?

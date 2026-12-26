@@ -1,6 +1,16 @@
-use crate::{common::cache::Cache, proxy, Error, ShoelaceData};
+use crate::{
+    common::{cache::Cache, limit::Client},
+    proxy, Error, ShoelaceData,
+};
 use actix_web::web::Data;
-use spools::{Media, Post, Quote, Subpost, Threads, User};
+use spools::{
+    is_shortcode, is_username, Media, Post, Quote, SpoolsError, Subpost, Threads, Types, User,
+};
+use std::sync::Arc;
+
+// Queries that Threads gets for each profile and post
+const USER_COST: u32 = 3;
+const POST_COST: u32 = 1;
 
 lazy_static! {
     // Every visit shares the same client, and with it its open connections
@@ -40,13 +50,24 @@ fn proxy_posts(posts: &mut [Subpost], data: &ShoelaceData) {
 }
 
 // Fetches a user, and proxies its media
-#[tracing::instrument(err(Display), skip(user, store), fields(error))]
-pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User, Error> {
+#[tracing::instrument(err(Display), skip_all, fields(error))]
+pub(crate) async fn user(
+    user: String,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<User, Error> {
+    if !is_username(&user) {
+        return Err(Arc::new(SpoolsError::NotFound(Types::User)).into());
+    }
+
     // Fetch user
     let fetched = USERS
-        .get(&user.to_lowercase(), store.max_age, || {
-            THREADS.fetch_user(&user)
-        })
+        .get(
+            &user.to_lowercase(),
+            store.max_age,
+            || store.queries.spend(client, USER_COST),
+            || THREADS.fetch_user(&user),
+        )
         .await?;
     let mut resp = User::clone(&fetched);
 
@@ -62,11 +83,24 @@ pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User
 }
 
 // Fetches a post, and proxies its media
-#[tracing::instrument(err(Display), skip(post, store), fields(error))]
-pub(crate) async fn post(post: String, store: Data<ShoelaceData>) -> Result<Post, Error> {
+#[tracing::instrument(err(Display), skip_all, fields(error))]
+pub(crate) async fn post(
+    post: String,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<Post, Error> {
+    if !is_shortcode(&post) {
+        return Err(Arc::new(SpoolsError::NotFound(Types::Post)).into());
+    }
+
     // Fetch post
     let fetched = POSTS
-        .get(&post, store.max_age, || THREADS.fetch_post(&post))
+        .get(
+            &post,
+            store.max_age,
+            || store.queries.spend(client, POST_COST),
+            || THREADS.fetch_post(&post),
+        )
         .await?;
     let mut resp = Post::clone(&fetched);
 

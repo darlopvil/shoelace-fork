@@ -1,4 +1,4 @@
-use crate::{req, ShoelaceData};
+use crate::{common::limit::Client, req, ShoelaceData};
 use actix_web::{
     get,
     web::{self, Data},
@@ -6,9 +6,13 @@ use actix_web::{
 };
 // User API endpoint
 #[get("/user/{user}")]
-async fn user(path: web::Path<String>, store: Data<ShoelaceData>) -> Result<impl Responder> {
+async fn user(
+    path: web::Path<String>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<impl Responder> {
     // Fetch user
-    let resp = req::user(path.into_inner(), store).await;
+    let resp = req::user(path.into_inner(), client, store).await;
 
     match resp {
         Ok(body) => Ok(web::Json(body)),
@@ -18,8 +22,12 @@ async fn user(path: web::Path<String>, store: Data<ShoelaceData>) -> Result<impl
 
 // Post API endpoint
 #[get("/post/{post}")]
-async fn post(path: web::Path<String>, store: Data<ShoelaceData>) -> Result<impl Responder> {
-    let resp = req::post(path.into_inner(), store).await;
+async fn post(
+    path: web::Path<String>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<impl Responder> {
+    let resp = req::post(path.into_inner(), client, store).await;
 
     match resp {
         Ok(body) => Ok(web::Json(body)),

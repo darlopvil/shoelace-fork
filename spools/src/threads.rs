@@ -231,11 +231,16 @@ impl Threads {
 }
 
 /// Whether something can be a username
-fn is_username(tag: &str) -> bool {
+pub fn is_username(tag: &str) -> bool {
     (1..=30).contains(&tag.len())
         && tag
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+}
+
+/// Whether something can be the shortcode of a post
+pub fn is_shortcode(code: &str) -> bool {
+    post_id(code).is_some()
 }
 
 /// Whether a post doesn't exist. Threads fails with this error, and gives no other reason

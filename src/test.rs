@@ -1,14 +1,20 @@
-use crate::{api, front, proxy, ShoelaceData};
+use crate::{api, common::limit::Limiter, front, proxy, ShoelaceData};
 use actix_web::{test, web, App};
 use spools::{Post, User};
+use std::time::Duration;
 
-const TEST_APP_DATA: ShoelaceData = ShoelaceData {
-    proxy: false,
-    base_url: String::new(),
-    rev: String::new(),
-    rss: false,
-    max_age: std::time::Duration::ZERO,
-};
+// Settings for tests, without a cache or limits
+pub(crate) fn data(proxy: bool) -> ShoelaceData {
+    ShoelaceData {
+        proxy,
+        base_url: String::new(),
+        rev: String::new(),
+        rss: false,
+        max_age: Duration::ZERO,
+        queries: Limiter::new(0, 0.0),
+        files: Limiter::new(0, 0.0),
+    }
+}
 
 // Tests user frontend
 #[actix_web::test]
@@ -17,7 +23,7 @@ async fn user_fe() {
     let app = test::init_service(
         App::new()
             .service(front::user)
-            .app_data(web::Data::new(TEST_APP_DATA)),
+            .app_data(web::Data::new(data(false))),
     )
     .await;
 
@@ -37,7 +43,7 @@ async fn post_fe() {
     let app = test::init_service(
         App::new()
             .service(front::post)
-            .app_data(web::Data::new(TEST_APP_DATA)),
+            .app_data(web::Data::new(data(false))),
     )
     .await;
 
@@ -57,7 +63,7 @@ async fn user_api() {
     let app = test::init_service(
         App::new()
             .service(api::user)
-            .app_data(web::Data::new(TEST_APP_DATA)),
+            .app_data(web::Data::new(data(false))),
     )
     .await;
 
@@ -77,7 +83,7 @@ async fn post_api() {
     let app = test::init_service(
         App::new()
             .service(api::post)
-            .app_data(web::Data::new(TEST_APP_DATA)),
+            .app_data(web::Data::new(data(false))),
     )
     .await;
 
@@ -100,13 +106,7 @@ async fn proxy() {
         App::new()
             .service(api::user)
             .service(web::scope("/proxy").service(proxy::serve))
-            .app_data(web::Data::new(ShoelaceData {
-                proxy: true,
-                base_url: "".to_string(),
-                rev: String::new(),
-                rss: false,
-                max_age: std::time::Duration::ZERO,
-            })),
+            .app_data(web::Data::new(data(true))),
     )
     .await;
 

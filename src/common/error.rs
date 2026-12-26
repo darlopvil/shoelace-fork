@@ -2,7 +2,10 @@ use std::{sync::Arc, time::SystemTimeError};
 
 use actix_web::{
     error,
-    http::{header::ContentType, StatusCode},
+    http::{
+        header::{ContentType, RETRY_AFTER},
+        StatusCode,
+    },
     HttpResponse, ResponseError,
 };
 use git_version::git_version;
@@ -27,6 +30,8 @@ pub(crate) enum Error {
     Logger(#[from] SetLoggerError),
     #[error("not found")]
     NotFound,
+    #[error("too many requests. Try again in {0} seconds")]
+    TooManyRequests(u64),
 }
 
 // Constructs the contents for an error page
@@ -48,6 +53,12 @@ impl Error {
                 SpoolsError::Timeout => error::ErrorGatewayTimeout(self),
                 _ => error::ErrorInternalServerError(self),
             },
+            Error::TooManyRequests(seconds) => {
+                let response = HttpResponse::TooManyRequests()
+                    .insert_header((RETRY_AFTER, seconds))
+                    .body(self.to_string());
+                error::InternalError::from_response(self, response).into()
+            }
             _ => error::ErrorInternalServerError(self),
         }
     }
@@ -89,9 +100,12 @@ impl error::ResponseError for Error {
         }
 
         // Send response
-        HttpResponse::build(status_code)
-            .insert_header(ContentType::html())
-            .body(body)
+        let mut response = HttpResponse::build(status_code);
+        if let Error::TooManyRequests(seconds) = self {
+            response.insert_header((RETRY_AFTER, *seconds));
+        }
+
+        response.insert_header(ContentType::html()).body(body)
     }
 
     // Map error codes
@@ -104,6 +118,7 @@ impl error::ResponseError for Error {
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             },
             Error::NotFound => StatusCode::NOT_FOUND,
+            Error::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

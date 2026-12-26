@@ -1,4 +1,8 @@
-use actix_web::{error::ResponseError, http::StatusCode, HttpResponse};
+use actix_web::{
+    error::ResponseError,
+    http::{header::RETRY_AFTER, StatusCode},
+    HttpResponse,
+};
 use thiserror::Error;
 
 /// Defines proxy errors
@@ -16,12 +20,19 @@ pub(crate) enum Error {
     TooLarge,
     #[error("Too many downloads at once, try again later")]
     Busy,
+    #[error("Too many requests. Try again in {0} seconds")]
+    TooManyRequests(u64),
 }
 
 // Defines plaintext error responses for proxy
 impl ResponseError for Error {
     fn error_response(&self) -> HttpResponse {
-        HttpResponse::build(self.status_code()).body(self.to_string())
+        let mut response = HttpResponse::build(self.status_code());
+        if let Self::TooManyRequests(seconds) = self {
+            response.insert_header((RETRY_AFTER, *seconds));
+        }
+
+        response.body(self.to_string())
     }
 
     fn status_code(&self) -> StatusCode {
@@ -29,6 +40,7 @@ impl ResponseError for Error {
             Self::ObjectNotFound => StatusCode::NOT_FOUND,
             Self::NotMedia | Self::TooLarge => StatusCode::BAD_GATEWAY,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Endpoint(val) if val.is_timeout() => StatusCode::GATEWAY_TIMEOUT,
             Self::Endpoint(val) => {
                 if let Some(status) = val.status() {

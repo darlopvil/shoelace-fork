@@ -16,7 +16,10 @@ use tracing_log::LogTracer;
 mod test;
 
 // Main application begins here
-use crate::common::config::{Backends, Settings, Tls};
+use crate::common::{
+    config::{Backends, Settings, Tls},
+    limit::Limiter,
+};
 use actix_web::{dev::ServiceResponse, middleware::Logger, web, App, HttpServer};
 use actix_web_static_files::ResourceFiles;
 use git_version::git_version;
@@ -40,6 +43,8 @@ pub(crate) struct ShoelaceData {
     pub(crate) rev: String,
     pub(crate) rss: bool,
     pub(crate) max_age: Duration,
+    pub(crate) queries: Limiter,
+    pub(crate) files: Limiter,
 }
 
 // Bundle in folders on compile time
@@ -163,6 +168,15 @@ async fn main() -> std::io::Result<()> {
         rss: config.endpoint.rss,
         // How long to remember profiles and posts
         max_age: Duration::from_secs(u64::from(config.cache.minutes) * 60),
+        // How much each client can make this instance work
+        queries: Limiter::new(
+            config.limits.queries,
+            f64::from(config.limits.queries_per_hour) / 3600.0,
+        ),
+        files: Limiter::new(
+            config.limits.files,
+            f64::from(config.limits.files_per_minute) / 60.0,
+        ),
     });
 
     // Notify the admin about what base URL was stuff

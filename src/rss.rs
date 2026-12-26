@@ -1,4 +1,7 @@
-use crate::{common::text::to_html, req, ShoelaceData};
+use crate::{
+    common::{limit::Client, text::to_html},
+    req, ShoelaceData,
+};
 use actix_web::{
     get,
     http::header::ContentType,
@@ -30,10 +33,11 @@ fn description(post: &Subpost, base_url: &str) -> String {
 #[get("/{user}")]
 pub(crate) async fn user(
     user: web::Path<String>,
+    client: Client,
     store: Data<ShoelaceData>,
 ) -> Result<impl Responder> {
     // Fetch user
-    let request = req::user(user.clone(), store.to_owned()).await;
+    let request = req::user(user.clone(), client, store.to_owned()).await;
 
     match request {
         Ok(response) => {

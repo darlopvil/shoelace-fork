@@ -33,6 +33,19 @@ backend="internal"
 # gets, the less likely it is to limit this instance. 0 disables it.
 minutes=10
 
+[limits]
+# Limits for each visitor, by address. The local network has none. They need the reverse proxy to send
+# the address of the visitor in X-Real-IP or X-Forwarded-For. Without it, everyone shares one limit.
+#
+# Queries to Threads. A new profile takes three and a new post takes one, while anything that's still
+# in the cache is free. "queries" can be used in a row, and then "queries_per_hour" come back.
+# 0 queries disables the limit.
+queries=60
+queries_per_hour=100
+# Pictures and videos. A profile has about 50.
+files=600
+files_per_minute=300
+
 [logging]
 # Sets log level, for both stdout and logfiles. Valid levels are:
 # - error: Shows errors presented during runtime
