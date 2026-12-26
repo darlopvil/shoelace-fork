@@ -286,6 +286,8 @@ impl Threads {
             media: post.media,
             quote: post.quote,
             likes: post.likes,
+            reply_count: post.reply_count,
+            more_replies: resp["data"]["data"]["page_info"]["has_next_page"] == true,
             parents,
             replies,
         })

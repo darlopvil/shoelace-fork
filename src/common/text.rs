@@ -329,6 +329,7 @@ mod tests {
         let mut post = json!({
             "id": "1", "code": hostile, "author": author, "date": 1, "body": hostile,
             "media": media, "quote": null, "likes": 1, "parents": [], "replies": [],
+            "reply_count": 5, "more_replies": true,
         });
         post["quote"] = json!({ "Post": post.clone() });
         post["replies"] = json!([post.clone()]);
@@ -362,6 +363,8 @@ mod tests {
             }
             assert!(html.contains("&lt;script&gt;alert(1)&lt;"));
             assert!(html.contains("<blockquote"));
+            let text = html.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(text.contains("has 5 replies"), template == "post.html");
         }
     }
 }

@@ -41,4 +41,11 @@
     <hr>
     {{ macro::subpost(post=post) }}
   {%- endfor -%}
+
+  {# Threads doesn't let visitors without an account load the rest #}
+  {%- if response.Post.more_replies and response.Post.reply_count > response.Post.replies | length -%}
+    <hr>
+    <p class="post-more">This post has {{ macro::suffix(num=response.Post.reply_count) }} replies, but Threads only shows some of them without an account.
+    <a href="https://www.threads.com/@{{response.Post.author.username}}/post/{{request}}" rel="noreferrer">Open it there</a></p>
+  {%- endif -%}
 {% endblock body %}

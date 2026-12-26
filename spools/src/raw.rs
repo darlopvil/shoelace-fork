@@ -136,6 +136,8 @@ struct ShareInfo {
 #[derive(Debug, Default, Deserialize)]
 struct PostInfo {
     #[serde(default, deserialize_with = "lenient")]
+    direct_reply_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
     share_info: ShareInfo,
 }
 
@@ -210,6 +212,7 @@ impl From<RawPost> for Subpost {
                 .collect(),
             quote: None,
             likes: post.like_count,
+            reply_count: post.text_post_app_info.direct_reply_count,
             replies: vec![],
         }
     }
@@ -301,6 +304,7 @@ mod tests {
             "image_versions2": { "candidates": [] },
             "video_versions": null,
             "accessibility_caption": null,
+            "text_post_app_info": { "direct_reply_count": 7 },
         });
         for (key, value) in changes.as_object().unwrap() {
             post[key] = value.clone();
@@ -318,7 +322,7 @@ mod tests {
         let post = read(vec![post(json!({}))]).remove(0);
 
         assert_eq!((post.code.as_str(), post.body.as_str()), ("abc", "hi"));
-        assert_eq!((post.date, post.likes), (1, 5));
+        assert_eq!((post.date, post.likes, post.reply_count), (1, 5, 7));
         assert_eq!(post.author.username, "ana");
         assert_eq!(post.author.pfp, "pfp");
         assert!(post.author.verified && post.media.is_empty());

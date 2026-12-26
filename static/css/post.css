@@ -88,6 +88,14 @@
 	border-radius: 12pt;
 }
 
+/* Replies that can't be shown */
+.post-more {
+	width: 90%;
+	margin: 20pt 0;
+	color: #888;
+	text-align: center;
+}
+
 /* Includes like count */
 .post-footer {
 	display: flex;
