@@ -1,6 +1,5 @@
 use core::fmt;
 use serde_json::Value;
-use std::fmt::Write;
 use thiserror::Error;
 
 /// Error type for spools
@@ -20,6 +19,8 @@ pub enum SpoolsError {
     RateLimited,
     #[error("couldn't build client")]
     ClientError,
+    #[error("the \"{0}\" option for Threads isn't valid")]
+    InvalidOption(&'static str),
 }
 
 /// Possible objects to be fetched on a request. Used for errors.
@@ -60,30 +61,26 @@ impl SpoolsError {
         }
     }
 
-    pub(crate) fn deserialize_error(response: Value) -> Self {
-        let maybe_error = response.pointer("/errors");
+    pub(crate) fn deserialize_error(response: &Value) -> Self {
+        let Some(errors) = response["errors"].as_array() else {
+            return SpoolsError::InvalidResponse;
+        };
 
-        if let Some(Value::Array(error_array)) = maybe_error {
-            if error_array.iter().any(is_rate_limit) {
-                return SpoolsError::RateLimited;
-            }
-
-            SpoolsError::ResponseError(error_array.iter().fold(String::new(), |mut out, err| {
-                let _ = write!(
-                    out,
-                    "{};",
-                    err.pointer("/summary")
-                        .unwrap_or(&Value::Null)
-                        .as_str()
-                        .to_owned()
-                        .unwrap_or_default()
-                );
-
-                out
-            }))
-        } else {
-            SpoolsError::InvalidResponse
+        if errors.iter().any(is_rate_limit) {
+            return SpoolsError::RateLimited;
         }
+
+        let reasons: Vec<&str> = errors
+            .iter()
+            .map(|error| {
+                ["summary", "message"]
+                    .iter()
+                    .find_map(|key| error[key].as_str())
+                    .unwrap_or("unknown")
+            })
+            .collect();
+
+        SpoolsError::ResponseError(reasons.join("; "))
     }
 }
 
@@ -110,12 +107,12 @@ mod tests {
             json!({"message": "Rate limit exceeded"}),
             json!({"summary": "Rate limit exceeded", "code": 1}),
         ] {
-            let error = SpoolsError::deserialize_error(json!({"errors": [error]}));
+            let error = SpoolsError::deserialize_error(&json!({"errors": [error]}));
             assert!(matches!(error, SpoolsError::RateLimited));
         }
 
         let other = json!({"errors": [{"message": "a field failed", "code": 1675030}]});
-        let error = SpoolsError::deserialize_error(other);
-        assert!(matches!(error, SpoolsError::ResponseError(_)));
+        let error = SpoolsError::deserialize_error(&other);
+        assert!(matches!(error, SpoolsError::ResponseError(reason) if reason == "a field failed"));
     }
 }

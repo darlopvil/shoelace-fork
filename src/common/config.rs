@@ -17,6 +17,8 @@ pub(crate) struct Settings {
     pub(crate) proxy: Proxy,
     pub(crate) cache: Cache,
     pub(crate) limits: Limits,
+    #[serde(default)]
+    pub(crate) threads: spools::Options,
     pub(crate) logging: Logging,
 }
 

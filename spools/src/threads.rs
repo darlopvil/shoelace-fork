@@ -6,7 +6,8 @@ use crate::{
     raw::{self, RawUser},
     user::User,
 };
-use reqwest::{header, Client, StatusCode};
+use reqwest::{header, Client, StatusCode, Url};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use tracing::warn;
 
@@ -28,6 +29,55 @@ const SETTINGS: [(&str, bool); 10] = [
     ("IsLinkVerificationEnabled", false),
 ];
 
+/// Where to find Threads, and the ID of each query that its site sends (`doc_id`)
+///
+/// Meta changes these IDs from time to time. The old ones usually keep working for years.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub url: String,
+    /// Profile of a user, from its username
+    pub user: String,
+    /// Links in the profile of a user, from its ID
+    pub links: String,
+    /// Posts of a user, from its ID
+    pub posts: String,
+    /// A post, along with the ones around it, from its ID
+    pub thread: String,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            url: String::from("https://www.threads.com"),
+            user: String::from("7394812507255098"),
+            links: String::from("25253062544340717"),
+            posts: String::from("7357407954367176"),
+            thread: String::from("9021231181224706"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Query {
+    User,
+    Links,
+    Posts,
+    Thread,
+}
+
+impl Query {
+    /// Name of the query in [`Options`], its ID, and the variable it takes
+    fn details(self, options: &Options) -> (&'static str, &str, &'static str) {
+        match self {
+            Query::User => ("user", &options.user, "username"),
+            Query::Links => ("links", &options.links, "userID"),
+            Query::Posts => ("posts", &options.posts, "userID"),
+            Query::Thread => ("thread", &options.thread, "postID"),
+        }
+    }
+}
+
 /// Threads pseudo-client
 ///
 /// All requests to the Threads API are done through [`Threads`] methods, which run the requests
@@ -38,11 +88,31 @@ const SETTINGS: [(&str, bool); 10] = [
 #[derive(Debug, Clone)]
 pub struct Threads {
     client: Client,
+    options: Options,
 }
 
 impl Threads {
     /// Create a new [`Threads`].
     pub fn new() -> Result<Threads, SpoolsError> {
+        Self::with_options(Options::default())
+    }
+
+    /// Create a new [`Threads`] that sends other queries, or sends them to another address
+    pub fn with_options(mut options: Options) -> Result<Threads, SpoolsError> {
+        if Url::parse(&options.url).is_err() {
+            return Err(SpoolsError::InvalidOption("url"));
+        }
+        options
+            .url
+            .truncate(options.url.trim_end_matches('/').len());
+
+        for query in [Query::User, Query::Links, Query::Posts, Query::Thread] {
+            let (name, doc_id, _) = query.details(&options);
+            if doc_id.is_empty() || !doc_id.bytes().all(|c| c.is_ascii_digit()) {
+                return Err(SpoolsError::InvalidOption(name));
+            }
+        }
+
         let mut headers = header::HeaderMap::new();
         headers.insert(
             "Sec-Fetch-Site",
@@ -67,11 +137,14 @@ impl Threads {
                 .http2_keep_alive_timeout(TIMEOUT)
                 .build()
                 .map_err(|_| SpoolsError::ClientError)?,
+            options,
         })
     }
 
     /// Send a GraphQL query to Threads and return a JSON document
-    async fn query(&self, key: &str, value: &str, doc_id: &str) -> Result<Value, SpoolsError> {
+    async fn query(&self, query: Query, value: &str) -> Result<Value, SpoolsError> {
+        let (name, doc_id, key) = query.details(&self.options);
+
         // Meta uses 11 characters, though 12 also works
         let lsd: String = repeat_with(fastrand::alphanumeric).take(11).collect();
 
@@ -94,7 +167,7 @@ impl Threads {
 
         let resp = self
             .client
-            .post("https://www.threads.net/api/graphql")
+            .post(format!("{}/api/graphql", self.options.url))
             .form(&params)
             .header("X-FB-LSD", lsd)
             .send()
@@ -105,7 +178,20 @@ impl Threads {
             return Err(SpoolsError::RateLimited);
         }
 
-        let deser = resp.json::<Value>().await.map_err(SpoolsError::from_body)?;
+        let status = resp.status();
+        let deser = resp.json::<Value>().await.map_err(|error| {
+            let error = SpoolsError::from_body(error);
+            if matches!(error, SpoolsError::InvalidResponse) {
+                warn!("The \"{name}\" query ({doc_id}) got no JSON, but a {status}");
+            }
+            error
+        })?;
+
+        // Missing posts fail too, but there's nothing wrong with those
+        if deser["data"].is_null() && !is_missing(&deser) {
+            let error = SpoolsError::deserialize_error(&deser);
+            warn!("Threads rejected the \"{name}\" query ({doc_id}): {error}");
+        }
 
         Ok(deser)
     }
@@ -117,9 +203,7 @@ impl Threads {
         }
 
         // Executes request to get user info from the username. Threads only finds them in lowercase
-        let resp = self
-            .query("username", &tag.to_lowercase(), "7394812507255098")
-            .await?;
+        let resp = self.query(Query::User, &tag.to_lowercase()).await?;
 
         // Gets tree location for value
         let parent = resp
@@ -127,7 +211,7 @@ impl Threads {
             .unwrap_or(&Value::Null);
 
         if let Value::Null = parent {
-            let error = SpoolsError::deserialize_error(resp);
+            let error = SpoolsError::deserialize_error(&resp);
 
             return Err(if matches!(error, SpoolsError::InvalidResponse) {
                 SpoolsError::NotFound(Types::User)
@@ -140,7 +224,7 @@ impl Threads {
             serde_json::from_value(parent.clone()).map_err(|_| SpoolsError::InvalidResponse)?;
 
         // Executes request to get user's bio links. The profile is still useful without them
-        let links = match self.query("userID", &user.id, "25253062544340717").await {
+        let links = match self.query(Query::Links, &user.id).await {
             Ok(resp) => raw::links(resp.pointer("/data/user/bio_links").unwrap_or(&Value::Null)),
             Err(err) => {
                 warn!("Skipped the links of a profile: {err}");
@@ -149,14 +233,14 @@ impl Threads {
         };
 
         // Executes a request to get the user's posts
-        let resp = self.query("userID", &user.id, "7357407954367176").await?;
+        let resp = self.query(Query::Posts, &user.id).await?;
         let edges = resp
             .pointer("/data/mediaData/edges")
             .unwrap_or(&Value::Null);
 
         // Otherwise the profile would look like it has no posts
         if edges.is_null() && resp["errors"].is_array() {
-            return Err(SpoolsError::deserialize_error(resp));
+            return Err(SpoolsError::deserialize_error(&resp));
         }
 
         Ok(User {
@@ -175,9 +259,7 @@ impl Threads {
     pub async fn fetch_post(&self, code: &str) -> Result<Post, SpoolsError> {
         let id = post_id(code).ok_or(SpoolsError::NotFound(Types::Post))?;
 
-        let resp = self
-            .query("postID", &id.to_string(), "9021231181224706")
-            .await?;
+        let resp = self.query(Query::Thread, &id.to_string()).await?;
 
         let check = resp.pointer("/data/data/edges");
         let post: Post;
@@ -222,7 +304,7 @@ impl Threads {
             return Err(if is_missing(&resp) {
                 SpoolsError::NotFound(Types::Post)
             } else {
-                SpoolsError::deserialize_error(resp)
+                SpoolsError::deserialize_error(&resp)
             });
         }
 
@@ -273,6 +355,26 @@ fn post_id(code: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn checks_options() {
+        let change = |change: fn(&mut Options)| {
+            let mut options = Options::default();
+            change(&mut options);
+            Threads::with_options(options)
+        };
+
+        let threads = change(|options| options.url.push_str("//")).unwrap();
+        assert_eq!(threads.options.url, "https://www.threads.com");
+
+        for (result, name) in [
+            (change(|options| options.url.clear()), "url"),
+            (change(|options| options.user.clear()), "user"),
+            (change(|options| options.thread.push('x')), "thread"),
+        ] {
+            assert!(matches!(result, Err(SpoolsError::InvalidOption(found)) if found == name));
+        }
+    }
 
     #[test]
     fn recognizes_usernames() {

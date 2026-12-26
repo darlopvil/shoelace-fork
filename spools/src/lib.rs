@@ -1,5 +1,5 @@
 //! # spools
-//! spools is a content scraping library for Instagram's [Threads](https://threads.net).
+//! spools is a content scraping library for Instagram's [Threads](https://www.threads.com).
 //! spools aims to provide a more comfortable interface than Threads' cumbersome and obfuscated
 //! internal API, with the added bonus of not requiring an account.
 //!
@@ -26,7 +26,7 @@ mod user;
 pub use error::{SpoolsError, Types};
 pub use media::{Media, MediaKind};
 pub use post::{Post, Quote, Subpost};
-pub use threads::{is_shortcode, is_username, Threads};
+pub use threads::{is_shortcode, is_username, Options, Threads};
 pub use user::{Author, User};
 
 #[cfg(test)]

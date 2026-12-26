@@ -24,6 +24,7 @@ use actix_web::{dev::ServiceResponse, middleware::Logger, web, App, HttpServer};
 use actix_web_static_files::ResourceFiles;
 use git_version::git_version;
 use include_dir::{include_dir, Dir};
+use spools::Threads;
 use std::{
     fs::File,
     io::{self, BufReader, ErrorKind},
@@ -45,6 +46,8 @@ pub(crate) struct ShoelaceData {
     pub(crate) max_age: Duration,
     pub(crate) queries: Limiter,
     pub(crate) files: Limiter,
+    // Every visit shares the same client, and with it its open connections
+    pub(crate) threads: Threads,
 }
 
 // Bundle in folders on compile time
@@ -177,6 +180,8 @@ async fn main() -> std::io::Result<()> {
             config.limits.files,
             f64::from(config.limits.files_per_minute) / 60.0,
         ),
+        threads: Threads::with_options(config.threads)
+            .map_err(|err| io::Error::new(ErrorKind::InvalidInput, err))?,
     });
 
     // Notify the admin about what base URL was stuff

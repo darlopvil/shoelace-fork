@@ -1,6 +1,6 @@
 use crate::{api, common::limit::Limiter, front, proxy, ShoelaceData};
 use actix_web::{test, web, App};
-use spools::{Post, User};
+use spools::{Post, Threads, User};
 use std::time::Duration;
 
 // Settings for tests, without a cache or limits
@@ -13,6 +13,7 @@ pub(crate) fn data(proxy: bool) -> ShoelaceData {
         max_age: Duration::ZERO,
         queries: Limiter::new(0, 0.0),
         files: Limiter::new(0, 0.0),
+        threads: Threads::new().unwrap(),
     }
 }
 

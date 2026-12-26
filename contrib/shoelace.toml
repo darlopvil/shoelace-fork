@@ -46,6 +46,17 @@ queries_per_hour=100
 files=600
 files_per_minute=300
 
+# Where to find Threads, and the ID of each query. There's no need to change them, unless Meta stops
+# accepting one. The log then says "Threads rejected the ... query". The new ID is the "doc_id" of the
+# requests to /api/graphql that a browser sends while it loads a page of Threads without an account.
+#
+# [threads]
+# url="https://www.threads.com"
+# user="7394812507255098"
+# links="25253062544340717"
+# posts="7357407954367176"
+# thread="9021231181224706"
+
 [logging]
 # Sets log level, for both stdout and logfiles. Valid levels are:
 # - error: Shows errors presented during runtime

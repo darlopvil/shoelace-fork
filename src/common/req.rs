@@ -3,9 +3,7 @@ use crate::{
     proxy, Error, ShoelaceData,
 };
 use actix_web::web::Data;
-use spools::{
-    is_shortcode, is_username, Media, Post, Quote, SpoolsError, Subpost, Threads, Types, User,
-};
+use spools::{is_shortcode, is_username, Media, Post, Quote, SpoolsError, Subpost, Types, User};
 use std::sync::Arc;
 
 // Queries that Threads gets for each profile and post
@@ -13,9 +11,6 @@ const USER_COST: u32 = 3;
 const POST_COST: u32 = 1;
 
 lazy_static! {
-    // Every visit shares the same client, and with it its open connections
-    static ref THREADS: Threads = Threads::new().expect("Couldn't build the Threads client");
-
     // Shared by pages, the API and feeds
     static ref USERS: Cache<User> = Cache::new();
     static ref POSTS: Cache<Post> = Cache::new();
@@ -66,7 +61,7 @@ pub(crate) async fn user(
             &user.to_lowercase(),
             store.max_age,
             || store.queries.spend(client, USER_COST),
-            || THREADS.fetch_user(&user),
+            || store.threads.fetch_user(&user),
         )
         .await?;
     let mut resp = User::clone(&fetched);
@@ -99,7 +94,7 @@ pub(crate) async fn post(
             &post,
             store.max_age,
             || store.queries.spend(client, POST_COST),
-            || THREADS.fetch_post(&post),
+            || store.threads.fetch_post(&post),
         )
         .await?;
     let mut resp = Post::clone(&fetched);
