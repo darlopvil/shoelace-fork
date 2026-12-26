@@ -103,53 +103,6 @@ impl Threads {
         Ok(deser)
     }
 
-    /// Retrieve post ID from shortcode
-    async fn fetch_post_id(&self, code: &str) -> Result<String, SpoolsError> {
-        let fetch = self
-            .client
-            .get(format!("https://www.threads.net/post/{}", code))
-            .header("Sec-Fetch-Node", "navigate")
-            .send()
-            .await
-            .map_err(SpoolsError::from_request)?;
-
-        match fetch.error_for_status() {
-            Ok(fetch) => {
-                let resp = fetch.text().await.map_err(SpoolsError::from_body)?;
-
-                // Finds the ID, located in a meta tag containing JSON data
-                let id_location = resp.find("post_id");
-
-                if id_location.is_none() {
-                    return Err(SpoolsError::NotFound(Types::Post));
-                }
-
-                // Prepare values to select the ID
-                let mut cur = id_location.unwrap() + 10;
-                let mut curchar = resp.as_bytes()[cur] as char;
-                let mut id = String::new();
-
-                while curchar != '\"' {
-                    id.push(curchar);
-                    cur += 1;
-                    curchar = resp.as_bytes()[cur] as char;
-                }
-
-                return Ok(id);
-            }
-            Err(err) if err.status() == Some(StatusCode::TOO_MANY_REQUESTS) => {
-                return Err(SpoolsError::RateLimited);
-            }
-            Err(err) => {
-                return Err(SpoolsError::ResponseError(
-                    err.status()
-                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
-                        .to_string(),
-                ));
-            }
-        }
-    }
-
     /// Fetch user information
     pub async fn fetch_user(&self, tag: &str) -> Result<User, SpoolsError> {
         // Threads only finds usernames in lowercase
@@ -214,14 +167,10 @@ impl Threads {
 
     /// Fetch post information
     pub async fn fetch_post(&self, code: &str) -> Result<Post, SpoolsError> {
-        // Since there's no endpoint for getting full IDs out of short ones, fetch it from post URL
-        let inner_code = code.to_owned();
-        let cloned = self.clone();
-        let id = cloned.fetch_post_id(inner_code.as_str()).await?;
+        let id = post_id(code).ok_or(SpoolsError::NotFound(Types::Post))?;
 
-        // Now we can fetch the actual post
-        let variables = format!("\"postID\":\"{}\"", &id);
-        let resp = cloned.query(&variables, "9021231181224706").await?;
+        let variables = format!("\"postID\":\"{}\"", id);
+        let resp = self.query(&variables, "9021231181224706").await?;
 
         let check = resp.pointer("/data/data/edges");
         let post: Post;
@@ -249,7 +198,7 @@ impl Threads {
                 };
 
                 post = Post {
-                    id,
+                    id: id.to_string(),
                     author: out.0.author.to_owned(),
                     date: out.0.date,
                     body: out.0.body.to_owned(),
@@ -262,9 +211,60 @@ impl Threads {
                 return Err(SpoolsError::NotFound(Types::Post));
             }
         } else {
-            return Err(SpoolsError::deserialize_error(resp));
+            let error = SpoolsError::deserialize_error(resp);
+
+            // Threads answers without a reason when there's no post with that ID
+            return Err(if matches!(error, SpoolsError::InvalidResponse) {
+                SpoolsError::NotFound(Types::Post)
+            } else {
+                error
+            });
         }
 
         Ok(post)
+    }
+}
+
+/// Finds the ID of a post, which is what its shortcode says in base 64
+///
+/// IDs grow with time, and those from 2016 to 2081 take 11 characters. Threads has no older posts,
+/// so anything else can't be one.
+fn post_id(code: &str) -> Option<u64> {
+    const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+    if code.len() != 11 || code.starts_with('A') {
+        return None;
+    }
+
+    code.chars().try_fold(0u64, |id, char| {
+        id.checked_mul(64)?.checked_add(ALPHABET.find(char)? as u64)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_shortcodes() {
+        assert_eq!(post_id("DZaExc0ESvs"), Some(3916463816330783724));
+        assert_eq!(post_id("C2QBoRaRmR1"), Some(3283131293873103989));
+        assert_eq!(post_id("P__________"), Some(u64::MAX));
+
+        for code in [
+            "",
+            "foo",
+            "DZaExc0ESv",
+            "DZaExc0ESvsA",
+            "DZaExc0ESv.",
+            "DZaExc0ESv\"",
+            "DZaExc0ESñ",
+            "favicon.ico",
+            "AAAAAAAAAAA",
+            // Over 64 bits
+            "QAAAAAAAAAA",
+        ] {
+            assert_eq!(post_id(code), None, "{code}");
+        }
     }
 }
