@@ -21,6 +21,8 @@ Cookies are up to Shoelace: the sidecar keeps none.
 import json
 import os
 import re
+import signal
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -221,5 +223,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # Docker stops it with SIGTERM, which the first process of a container ignores
+    # unless it says otherwise. Without this it takes ten seconds to give up
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     print(f"Listening on port {PORT} as {IMPERSONATE}, for {ALLOWED_HOSTS}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
