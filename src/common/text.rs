@@ -1,3 +1,4 @@
+use crate::common::address;
 use reqwest::Url;
 use std::collections::HashMap;
 use tera::{Filter, Value};
@@ -80,35 +81,6 @@ fn url(text: &str) -> Option<(&str, Url)> {
     parsed.has_host().then_some((found, parsed))
 }
 
-// Finds the page of this instance that shows the same as a Threads URL
-fn local_path(url: &Url) -> Option<String> {
-    let host = url.host_str()?;
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    if host != "threads.com" && host != "threads.net" {
-        return None;
-    }
-
-    let user = |segment: &str| {
-        segment
-            .strip_prefix('@')
-            .is_some_and(|name| username(name) == Some(name))
-    };
-    let code = |segment: &str| {
-        !segment.is_empty()
-            && segment
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    };
-
-    let segments: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
-    match segments[..] {
-        [name] if user(name) => Some(format!("/{}", name.to_lowercase())),
-        [name, "post", id] if user(name) && code(id) => Some(format!("/t/{id}")),
-        ["t" | "post", id] if code(id) => Some(format!("/t/{id}")),
-        _ => None,
-    }
-}
-
 // Turns text written by a Threads user into HTML. Everything is escaped, and the only markup in
 // the result is the line breaks and links added here. Links to this instance start with base_url,
 // which can be empty in pages, but not in feeds.
@@ -123,7 +95,7 @@ pub(crate) fn to_html(text: &str, base_url: &str) -> String {
 
         if matches!(c, 'h' | 'H') && !after_word {
             if let Some((found, parsed)) = url(rest) {
-                let href = match local_path(&parsed) {
+                let href = match address::from_url(&parsed) {
                     Some(path) => format!("{base_url}{path}"),
                     None => parsed.to_string(),
                 };
@@ -302,8 +274,10 @@ mod tests {
     fn keeps_threads_links_in_the_instance() {
         for (text, path) in [
             ("https://www.threads.com/@zuck", "/@zuck"),
-            ("https://threads.net/@zuck/post/Ab-_9?x=1", "/t/Ab-_9"),
-            ("https://www.threads.net/t/Ab-_9/", "/t/Ab-_9"),
+            (
+                "https://threads.net/@zuck/post/DZaExc0ESvs?x=1",
+                "/t/DZaExc0ESvs",
+            ),
         ] {
             let html = to_html(text, "https://shoelace.example");
             let href = format!("<a href=\"https://shoelace.example{path}\">");

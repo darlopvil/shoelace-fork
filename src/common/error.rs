@@ -1,12 +1,13 @@
+use crate::common::address;
 use std::{sync::Arc, time::SystemTimeError};
 
 use actix_web::{
     error::{InternalError, ResponseError},
     http::{
-        header::{ContentType, RETRY_AFTER},
+        header::{ContentType, LOCATION, RETRY_AFTER},
         StatusCode,
     },
-    HttpResponse, HttpResponseBuilder,
+    HttpRequest, HttpResponse, HttpResponseBuilder,
 };
 use git_version::git_version;
 use serde::Serialize;
@@ -34,6 +35,8 @@ pub(crate) enum Error {
     NotFound,
     #[error("You have opened too many new pages. Try again in {0} seconds")]
     TooManyRequests(u64),
+    #[error("That's not a username, or a link to a profile or a post on Threads")]
+    BadSearch,
 }
 
 impl Error {
@@ -50,6 +53,7 @@ impl Error {
             },
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            Error::BadSearch => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -153,8 +157,16 @@ impl ResponseError for ErrorPage {
     }
 }
 
-// Handles non-existant routes
-pub(crate) async fn not_found(front: bool) -> HttpResponse {
+// Handles non-existant routes. Threads has several for the same page, so they lead to the one here
+pub(crate) async fn not_found(req: HttpRequest, front: bool) -> HttpResponse {
+    if front {
+        if let Some(path) = address::from_path(req.path()).filter(|path| path != req.path()) {
+            return HttpResponse::TemporaryRedirect()
+                .insert_header((LOCATION, path))
+                .finish();
+        }
+    }
+
     // Will either serve a fancy or plaintext version, depending on whether the frontend is enabled
     if front {
         ErrorPage::from(Error::NotFound).error_response()

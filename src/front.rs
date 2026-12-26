@@ -1,6 +1,6 @@
 use crate::{
-    common::{error::ErrorPage, limit::Client},
-    req, ShoelaceData, TEMPLATES,
+    common::{address, error::ErrorPage, limit::Client},
+    req, Error, ShoelaceData, TEMPLATES,
 };
 use actix_web::{
     get,
@@ -36,6 +36,7 @@ struct Response {
 // For user find form
 #[derive(Debug, Deserialize)]
 struct Find {
+    #[serde(default)]
     value: String,
 }
 
@@ -140,22 +141,13 @@ async fn post(
         .body(resp))
 }
 
-// User finder endpoint
+// Takes visitors from the search box to what they are looking for
 #[get("/find")]
-async fn find(request: web::Query<Find>) -> impl Responder {
-    // Fetches query value
-    let values = request.into_inner();
+async fn find(
+    request: web::Query<Find>,
+    store: Data<ShoelaceData>,
+) -> Result<impl Responder, ErrorPage> {
+    let path = address::from_search(&request.value, &store.base_url).ok_or(Error::BadSearch)?;
 
-    // Redirects to user
-    Redirect::to(format!("/@{}", values.value)).temporary()
-}
-
-// Post redirect endpoint
-#[get("/@{_}/post/{path}")]
-async fn redirect(request: web::Path<((), String)>) -> impl Responder {
-    // Fetches path values
-    let values = request.into_inner();
-
-    // Redirects to post
-    Redirect::to(format!("/t/{}", values.1)).permanent()
+    Ok(Redirect::to(path).temporary())
 }

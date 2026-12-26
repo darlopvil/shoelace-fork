@@ -223,8 +223,8 @@ async fn main() -> std::io::Result<()> {
             .app_data(data.clone())
             /* Set 404 page to be the default page shown if no routes are provided.
             If the frontend is displayed, these will be replaced by a plaintext version.*/
-            .default_service(web::to(move || {
-                common::error::not_found(config.endpoint.frontend)
+            .default_service(web::to(move |req| {
+                common::error::not_found(req, config.endpoint.frontend)
             }))
             .service(web::scope("/proxy").service(proxy::serve));
 
@@ -239,8 +239,7 @@ async fn main() -> std::io::Result<()> {
                 .service(front::user)
                 .service(front::post)
                 .service(front::home)
-                .service(front::find)
-                .service(front::redirect);
+                .service(front::find);
         }
 
         // API
