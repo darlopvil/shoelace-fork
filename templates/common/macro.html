@@ -95,13 +95,11 @@
 				<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" src="{{object.content}}">
 			{%- elif object.kind == "Image" -%}
 				<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" src="{{object.thumbnail}}">
-			{%- elif object.kind == "Video" and not subpost -%}
-				<video controls class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}"
+			{%- else -%}
+				{# Lists can have many videos, so nothing is downloaded until one is played #}
+				<video controls{% if subpost %} preload="none"{% endif %} class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}"
 					poster="{{object.thumbnail}}" src="{{object.content}}">
 				</video>
-			{%- else -%}
-				<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" src="{{object.thumbnail}}"
-					alt="{{object.alt}}">
 			{%- endif -%}
 		
 			{# Close row after second object is added #}
