@@ -6,8 +6,8 @@ use actix_web::web::Data;
 use spools::{is_shortcode, is_username, Media, Post, Quote, SpoolsError, Subpost, Types, User};
 use std::sync::Arc;
 
-// Queries that Threads gets for each profile and post
-const USER_COST: u32 = 3;
+// Requests that Threads gets for each profile and post
+const USER_COST: u32 = 2;
 const POST_COST: u32 = 1;
 
 lazy_static! {

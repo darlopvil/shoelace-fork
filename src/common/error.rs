@@ -48,6 +48,7 @@ impl Error {
                 SpoolsError::Timeout => StatusCode::GATEWAY_TIMEOUT,
                 SpoolsError::InvalidResponse
                 | SpoolsError::ResponseError(_)
+                | SpoolsError::SidecarError
                 | SpoolsError::RequestError(_) => StatusCode::BAD_GATEWAY,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             },

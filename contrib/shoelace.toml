@@ -37,8 +37,8 @@ minutes=10
 # Limits for each visitor, by address. The local network has none. They need the reverse proxy to send
 # the address of the visitor in X-Real-IP or X-Forwarded-For. Without it, everyone shares one limit.
 #
-# Queries to Threads. A new profile takes three and a new post takes one, while anything that's still
-# in the cache is free. "queries" can be used in a row, and then "queries_per_hour" come back.
+# Queries to Threads. A new profile takes two and a new post takes one, while anything that's still in
+# the cache is free. "queries" can be used in a row, and then "queries_per_hour" come back.
 # 0 queries disables the limit.
 queries=60
 queries_per_hour=100
@@ -46,16 +46,17 @@ queries_per_hour=100
 files=600
 files_per_minute=300
 
-# Where to find Threads, and the ID of each query. There's no need to change them, unless Meta stops
-# accepting one. The log then says "Threads rejected the ... query". The new ID is the "doc_id" of the
-# requests to /api/graphql that a browser sends while it loads a page of Threads without an account.
-#
-# [threads]
-# url="https://www.threads.com"
-# user="7394812507255098"
-# links="25253062544340717"
-# posts="7357407954367176"
-# thread="9021231181224706"
+[threads]
+# Address of the sidecar, which gives the requests the connection of Firefox. Without it, Threads can
+# tell that they don't come from a browser. Comment it out to do without it.
+sidecar="http://shoelace-sidecar:35358/fetch"
+# Which Firefox to be. Its version should be close to the one of the sidecar.
+user_agent="Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
+language="en-US,en;q=0.9"
+# ID of the query for more posts of a profile. Change it if the log says "Skipped some posts of a
+# profile". The new one is the "doc_id" of the request to /api/graphql that a browser sends when
+# someone scrolls down a profile without an account.
+posts="30143737748566401"
 
 [logging]
 # Sets log level, for both stdout and logfiles. Valid levels are:

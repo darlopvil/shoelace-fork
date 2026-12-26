@@ -9,3 +9,13 @@ services:
     volumes:
       # Folder with shoelace.toml. Start from contrib/shoelace.toml.
       - ./data:/data:ro
+    depends_on:
+      - sidecar
+
+  # Sends the requests to Threads with the connection of Firefox. It has no ports,
+  # since only Shoelace talks to it.
+  sidecar:
+    build: ./sidecar
+    image: shoelace-sidecar
+    container_name: shoelace-sidecar
+    restart: unless-stopped

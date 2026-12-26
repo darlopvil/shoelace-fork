@@ -16,8 +16,10 @@
 //! let post = client.fetch_post(&user.posts[0].code).await?;
 //! #     Ok(())
 //! # }
+mod browser;
 mod error;
 mod media;
+mod page;
 mod post;
 mod raw;
 mod threads;

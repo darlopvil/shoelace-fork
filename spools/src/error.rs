@@ -14,6 +14,8 @@ pub enum SpoolsError {
     ResponseError(String),
     #[error("Couldn't connect to Threads")]
     RequestError(reqwest::Error),
+    #[error("Couldn't connect to Threads")]
+    SidecarError,
     #[error("Threads took too long to answer")]
     Timeout,
     #[error("Threads is limiting the requests of this instance. Try again in a few minutes")]

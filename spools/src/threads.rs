@@ -1,94 +1,56 @@
-use std::{iter::repeat_with, time::Duration};
-
 use crate::{
+    browser::{Browser, Visit},
     error::{SpoolsError, Types},
+    page::Page,
     post::{Post, Subpost},
     raw::{self, RawUser},
     user::User,
 };
-use reqwest::{header, Client, StatusCode, Url};
+use reqwest::Url;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Value};
+use std::collections::HashSet;
 use tracing::warn;
 
-/// Longest wait for a request. Opening a profile takes three in a row, so it can wait for 30 seconds
-/// at most.
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// Query that the site sends when someone scrolls down a profile
+const MORE_POSTS: &str = "BarcelonaProfileThreadsTabRefetchableDirectWWWQuery";
 
-/// What the site of Threads says about itself in every query
-const SETTINGS: [(&str, bool); 10] = [
-    ("IsLoggedIn", false),
-    ("ShouldShowFediverseM1Features", false),
-    ("IsInlineReelsEnabled", true),
-    ("UseCometVideoPlaybackEngine", false),
-    ("OptionalCookiesEnabled", true),
-    ("ShouldShowFediverseM075Features", false),
-    ("IsThreadContextHeaderEnabled", false),
-    ("IsSableEnabled", false),
-    ("ShowReshareCount", false),
-    ("IsLinkVerificationEnabled", false),
-];
-
-/// Where to find Threads, and the ID of each query that its site sends (`doc_id`)
-///
-/// Meta changes these IDs from time to time. The old ones usually keep working for years.
+/// How to reach Threads, and which browser to be
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub url: String,
-    /// Profile of a user, from its username
-    pub user: String,
-    /// Links in the profile of a user, from its ID
-    pub links: String,
-    /// Posts of a user, from its ID
+    /// Address of the sidecar that sends the requests, or none to send them directly
+    pub sidecar: Option<String>,
+    pub user_agent: String,
+    /// `Accept-Language` of the browser
+    pub language: String,
+    /// ID of the query for more posts of a profile (`doc_id`). Meta changes it from time to time
     pub posts: String,
-    /// A post, along with the ones around it, from its ID
-    pub thread: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             url: String::from("https://www.threads.com"),
-            user: String::from("7394812507255098"),
-            links: String::from("25253062544340717"),
-            posts: String::from("7357407954367176"),
-            thread: String::from("9021231181224706"),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Query {
-    User,
-    Links,
-    Posts,
-    Thread,
-}
-
-impl Query {
-    /// Name of the query in [`Options`], its ID, and the variable it takes
-    fn details(self, options: &Options) -> (&'static str, &str, &'static str) {
-        match self {
-            Query::User => ("user", &options.user, "username"),
-            Query::Links => ("links", &options.links, "userID"),
-            Query::Posts => ("posts", &options.posts, "userID"),
-            Query::Thread => ("thread", &options.thread, "postID"),
+            sidecar: None,
+            user_agent: String::from(
+                "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+            ),
+            language: String::from("en-US,en;q=0.9"),
+            posts: String::from("30143737748566401"),
         }
     }
 }
 
 /// Threads pseudo-client
 ///
-/// All requests to the Threads API are done through [`Threads`] methods, which run the requests
-/// through a [`reqwest::Client`] prefilled with the correct headers and keys Threads wants us to
-/// comply with.
-///
-/// It keeps its connections open, so it's better to create one and share it.
-#[derive(Debug, Clone)]
+/// It opens the pages of Threads as a browser without an account, and reads the data they carry.
+/// It keeps its cookies and connections, so it's better to create one and share it.
+#[derive(Debug)]
 pub struct Threads {
-    client: Client,
-    options: Options,
+    browser: Browser,
+    posts: String,
 }
 
 impl Threads {
@@ -97,103 +59,33 @@ impl Threads {
         Self::with_options(Options::default())
     }
 
-    /// Create a new [`Threads`] that sends other queries, or sends them to another address
-    pub fn with_options(mut options: Options) -> Result<Threads, SpoolsError> {
-        if Url::parse(&options.url).is_err() {
-            return Err(SpoolsError::InvalidOption("url"));
-        }
-        options
-            .url
-            .truncate(options.url.trim_end_matches('/').len());
+    /// Create a new [`Threads`] that goes somewhere else, or that is another browser
+    pub fn with_options(options: Options) -> Result<Threads, SpoolsError> {
+        let url = Url::parse(&options.url).map_err(|_| SpoolsError::InvalidOption("url"))?;
+        let sidecar = options.sidecar.filter(|sidecar| !sidecar.is_empty());
 
-        for query in [Query::User, Query::Links, Query::Posts, Query::Thread] {
-            let (name, doc_id, _) = query.details(&options);
-            if doc_id.is_empty() || !doc_id.bytes().all(|c| c.is_ascii_digit()) {
+        if sidecar
+            .as_ref()
+            .is_some_and(|sidecar| Url::parse(sidecar).is_err())
+        {
+            return Err(SpoolsError::InvalidOption("sidecar"));
+        }
+        for (value, name) in [
+            (&options.user_agent, "user_agent"),
+            (&options.language, "language"),
+        ] {
+            if value.is_empty() || !value.bytes().all(|c| (b' '..=b'~').contains(&c)) {
                 return Err(SpoolsError::InvalidOption(name));
             }
         }
-
-        let mut headers = header::HeaderMap::new();
-        headers.insert(
-            "Sec-Fetch-Site",
-            header::HeaderValue::from_static("same-origin"),
-        );
-        headers.insert(
-            header::CONTENT_TYPE,
-            header::HeaderValue::from_static("x-www-form-urlencoded"),
-        );
+        if options.posts.is_empty() || !options.posts.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(SpoolsError::InvalidOption("posts"));
+        }
 
         Ok(Threads {
-            client: Client::builder()
-                .default_headers(headers)
-                .user_agent(
-                    "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0",
-                )
-                .connect_timeout(Duration::from_secs(5))
-                .timeout(TIMEOUT)
-                // Finds out that a connection is dead while a request waits, so that the next one
-                // opens another instead of waiting for the same
-                .http2_keep_alive_interval(Duration::from_secs(5))
-                .http2_keep_alive_timeout(TIMEOUT)
-                .build()
-                .map_err(|_| SpoolsError::ClientError)?,
-            options,
+            browser: Browser::new(url, sidecar, options.user_agent, options.language)?,
+            posts: options.posts,
         })
-    }
-
-    /// Send a GraphQL query to Threads and return a JSON document
-    async fn query(&self, query: Query, value: &str) -> Result<Value, SpoolsError> {
-        let (name, doc_id, key) = query.details(&self.options);
-
-        // Meta uses 11 characters, though 12 also works
-        let lsd: String = repeat_with(fastrand::alphanumeric).take(11).collect();
-
-        let mut variables: Map<String, Value> = SETTINGS
-            .iter()
-            .map(|(name, enabled)| {
-                (
-                    format!("__relay_internal__pv__Barcelona{name}relayprovider"),
-                    Value::Bool(*enabled),
-                )
-            })
-            .collect();
-        variables.insert(key.to_string(), Value::from(value));
-
-        let params = [
-            ("lsd", lsd.as_str()),
-            ("variables", &Value::Object(variables).to_string()),
-            ("doc_id", doc_id),
-        ];
-
-        let resp = self
-            .client
-            .post(format!("{}/api/graphql", self.options.url))
-            .form(&params)
-            .header("X-FB-LSD", lsd)
-            .send()
-            .await
-            .map_err(SpoolsError::from_request)?;
-
-        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-            return Err(SpoolsError::RateLimited);
-        }
-
-        let status = resp.status();
-        let deser = resp.json::<Value>().await.map_err(|error| {
-            let error = SpoolsError::from_body(error);
-            if matches!(error, SpoolsError::InvalidResponse) {
-                warn!("The \"{name}\" query ({doc_id}) got no JSON, but a {status}");
-            }
-            error
-        })?;
-
-        // Missing posts fail too, but there's nothing wrong with those
-        if deser["data"].is_null() && !is_missing(&deser) {
-            let error = SpoolsError::deserialize_error(&deser);
-            warn!("Threads rejected the \"{name}\" query ({doc_id}): {error}");
-        }
-
-        Ok(deser)
     }
 
     /// Fetch user information
@@ -202,128 +94,217 @@ impl Threads {
             return Err(SpoolsError::NotFound(Types::User));
         }
 
-        // Executes request to get user info from the username. Threads only finds them in lowercase
-        let resp = self.query(Query::User, &tag.to_lowercase()).await?;
-
-        // Gets tree location for value
-        let parent = resp
-            .pointer("/data/xdt_user_by_username")
-            .unwrap_or(&Value::Null);
-
-        if let Value::Null = parent {
-            let error = SpoolsError::deserialize_error(&resp);
-
-            return Err(if matches!(error, SpoolsError::InvalidResponse) {
-                SpoolsError::NotFound(Types::User)
-            } else {
-                error
-            });
-        }
-
-        let mut user: RawUser =
-            serde_json::from_value(parent.clone()).map_err(|_| SpoolsError::InvalidResponse)?;
-
-        // Executes request to get user's bio links. The profile is still useful without them
-        let links = match self.query(Query::Links, &user.id).await {
-            Ok(resp) => raw::links(resp.pointer("/data/user/bio_links").unwrap_or(&Value::Null)),
-            Err(err) => {
-                warn!("Skipped the links of a profile: {err}");
-                vec![]
-            }
+        // Threads only finds them in lowercase
+        let visit = self
+            .browser
+            .visit(&format!("/@{}", tag.to_lowercase()))
+            .await?;
+        let Visit::Page(address, html) = visit else {
+            return Err(SpoolsError::NotFound(Types::User));
         };
 
-        // Executes a request to get the user's posts, which only its followers can see if it's private
+        let page = Page::read(&html);
+        let user = page
+            .find_where("/user", |user| user["username"].is_string())
+            .ok_or_else(|| unknown("profile"))?;
+        let mut user: RawUser = serde_json::from_value(user.clone()).map_err(|err| {
+            warn!("Couldn't read a profile: {err}");
+            SpoolsError::InvalidResponse
+        })?;
+
+        // Only its followers can see the posts if it's private
         let private = user.is_private();
-        let posts = if private {
-            vec![]
-        } else {
-            let resp = self.query(Query::Posts, &user.id).await?;
-            let edges = &resp["data"]["mediaData"]["edges"];
+        let mut posts = vec![];
+        if !private {
+            let feed = page
+                .find("/mediaData")
+                .ok_or_else(|| unknown("list of posts"))?;
+            posts = raw::feed(&feed["edges"]);
 
-            // Otherwise the profile would look like it has no posts
-            if edges.is_null() && resp["errors"].is_array() {
-                return Err(SpoolsError::deserialize_error(&resp));
+            // A page only has the first ones. The profile is still useful without the rest
+            match self.more_posts(&address, &page, feed).await {
+                Ok(more) => posts.extend(more),
+                Err(err) => warn!("Skipped some posts of a profile: {err}"),
             }
 
-            raw::threads(edges)
-        };
+            // Pinned posts can appear twice
+            let mut seen = HashSet::new();
+            posts.retain(|post| seen.insert(post.code.clone()));
+        }
 
         Ok(User {
             id: user.id.parse().map_err(|_| SpoolsError::InvalidResponse)?,
             pfp: user.pfp(),
+            links: user.links(),
             name: user.full_name,
             bio: user.biography,
-            links,
             verified: user.is_verified,
             private,
             followers: user.follower_count,
-            posts: posts.into_iter().flatten().collect(),
+            posts,
         })
+    }
+
+    /// Fetch the posts that follow the ones of a page, as if someone scrolled down
+    async fn more_posts(
+        &self,
+        address: &str,
+        page: &Page,
+        feed: &Value,
+    ) -> Result<Vec<Subpost>, SpoolsError> {
+        let info = &feed["page_info"];
+        let (Some(cursor), true) = (info["end_cursor"].as_str(), info["has_next_page"] == true)
+        else {
+            return Ok(vec![]);
+        };
+
+        let mut variables = json!({
+            "after": cursor, "allow_page_info_for_lox_user": true, "before": null, "first": 11,
+            "last": null,
+        });
+        // The rest are the ones that the page used for its own query
+        let used = page
+            .variables("ThreadsTab")
+            .ok_or_else(|| unknown("query for posts"))?;
+        for (name, value) in used {
+            if variables.get(name).is_none() {
+                variables[name] = value.clone();
+            }
+        }
+
+        let response = self
+            .browser
+            .query(
+                address,
+                MORE_POSTS,
+                &page.tokens.headers(),
+                &page
+                    .tokens
+                    .form(MORE_POSTS, variables.to_string(), &self.posts),
+            )
+            .await?;
+
+        match response.pointer("/data/mediaData/edges") {
+            Some(edges @ Value::Array(_)) => Ok(raw::feed(edges)),
+            _ => Err(SpoolsError::deserialize_error(&response)),
+        }
     }
 
     /// Fetch post information
     pub async fn fetch_post(&self, code: &str) -> Result<Post, SpoolsError> {
         let id = post_id(code).ok_or(SpoolsError::NotFound(Types::Post))?;
 
-        let resp = self.query(Query::Thread, &id.to_string()).await?;
-
-        let Some(edges @ Value::Array(_)) = resp.pointer("/data/data/edges") else {
-            return Err(if is_missing(&resp) {
-                SpoolsError::NotFound(Types::Post)
-            } else {
-                SpoolsError::deserialize_error(&resp)
-            });
+        let visit = self.browser.visit(&format!("/t/{code}")).await?;
+        let Visit::Page(address, html) = visit else {
+            return Err(SpoolsError::NotFound(Types::Post));
         };
 
-        let (post, parents, replies) =
-            conversation(raw::threads(edges), code).ok_or(SpoolsError::NotFound(Types::Post))?;
-
-        Ok(Post {
-            id: id.to_string(),
-            author: post.author,
-            date: post.date,
-            body: post.body,
-            media: post.media,
-            quote: post.quote,
-            likes: post.likes,
-            reply_count: post.reply_count,
-            more_replies: resp["data"]["data"]["page_info"]["has_next_page"] == true,
-            parents,
-            replies,
-        })
+        let page = Page::read(&html);
+        if is_missing(&page, &address, code) {
+            return Err(SpoolsError::NotFound(Types::Post));
+        }
+        read_post(&page, id, code)
     }
 }
 
-/// Finds a post in its conversation, along with the ones above it and its replies
-fn conversation(
-    mut threads: Vec<Vec<Subpost>>,
-    code: &str,
-) -> Option<(Subpost, Vec<Subpost>, Vec<Subpost>)> {
-    let (thread, position) = threads.iter().enumerate().find_map(|(thread, posts)| {
-        let position = posts.iter().position(|post| post.code == code)?;
-        Some((thread, position))
-    })?;
+/// Whether a post doesn't exist. Threads takes the short address of a post to the long one, but it
+/// stays there, in a page with nothing, when there's no such post
+fn is_missing(page: &Page, address: &str, code: &str) -> bool {
+    address.ends_with(&format!("/t/{code}"))
+        && page
+            .find_where("/media", |post| post["code"] == code)
+            .is_none()
+}
 
-    let others = threads.split_off(thread + 1);
-    let mut below = threads.last_mut()?.split_off(position);
-    let post = below.remove(0);
-    let parents = threads.into_iter().flatten().collect();
+/// For pages that don't have what they should. The log tells it apart from other failures
+fn unknown(what: &str) -> SpoolsError {
+    warn!("A page of Threads came without its {what}");
+    SpoolsError::InvalidResponse
+}
+
+/// Reads a post, along with the conversation around it
+fn read_post(page: &Page, id: u64, code: &str) -> Result<Post, SpoolsError> {
+    let post = page
+        .find_where("/media", |post| post["code"] == code)
+        .or_else(|| find_post(page, code))
+        .and_then(raw::post)
+        .ok_or_else(|| unknown("post"))?;
+
+    // Everything about the conversation is optional
+    let place = |place: &str| {
+        page.find(&format!("/media/text_post_app_info/{place}/edges"))
+            .unwrap_or(&Value::Null)
+    };
+    let (parents, replies) = conversation(
+        &post,
+        raw::thread(place("containing_thread/posts")),
+        raw::thread(place("self_thread/posts")),
+        [
+            raw::threads(place("pinned_replies")),
+            raw::threads(place("direct_replies")),
+        ]
+        .concat(),
+    );
+    let more = page.find("/media/text_post_app_info/direct_replies/page_info/has_next_page");
+
+    Ok(Post {
+        id: id.to_string(),
+        author: post.author,
+        date: post.date,
+        body: post.body,
+        media: post.media,
+        quote: post.quote,
+        likes: post.likes,
+        reply_count: post.reply_count,
+        more_replies: more.is_some_and(|more| *more == true),
+        parents,
+        replies,
+    })
+}
+
+/// Finds a post in the thread that contains it
+fn find_post<'a>(page: &'a Page, code: &str) -> Option<&'a Value> {
+    page.find("/media/text_post_app_info/containing_thread/posts/edges")?
+        .as_array()?
+        .iter()
+        .map(|edge| &edge["node"])
+        .find(|post| post["code"] == code)
+}
+
+/// Puts a conversation in order: the posts above another one, and its replies
+fn conversation(
+    post: &Subpost,
+    containing: Vec<Subpost>,
+    own: Vec<Subpost>,
+    answers: Vec<Vec<Subpost>>,
+) -> (Vec<Subpost>, Vec<Subpost>) {
+    let mut seen = HashSet::from([post.code.clone()]);
+
+    let position = containing.iter().position(|other| other.code == post.code);
+    let mut parents = containing;
+    let mut below = position.map_or_else(Vec::new, |position| parents.split_off(position));
+    parents.retain(|other| seen.insert(other.code.clone()));
+    below.extend(own);
+    below.retain(|other| seen.insert(other.code.clone()));
 
     // The author can go on in more posts. Those are as important as this one, so they go one by one
-    let own = below
+    let count = below
         .iter()
         .take_while(|reply| reply.author.username == post.author.username)
         .count();
-    let answers = below.split_off(own);
+    let rest = below.split_off(count);
     let mut replies = below;
     match replies.last_mut() {
-        Some(last) => last.replies = answers,
-        None => replies.extend(together(answers)),
+        Some(last) => last.replies = rest,
+        None => replies.extend(together(rest)),
     }
 
-    replies.extend(others.into_iter().filter_map(together));
+    for mut thread in answers {
+        thread.retain(|other| seen.insert(other.code.clone()));
+        replies.extend(together(thread));
+    }
 
-    Some((post, parents, replies))
+    (parents, replies)
 }
 
 /// Puts the posts of a thread inside the first one
@@ -348,16 +329,6 @@ pub fn is_shortcode(code: &str) -> bool {
     post_id(code).is_some()
 }
 
-/// Whether a post doesn't exist. Threads fails with this error, and gives no other reason
-fn is_missing(resp: &Value) -> bool {
-    resp["errors"].as_array().is_some_and(|errors| {
-        !errors.is_empty()
-            && errors
-                .iter()
-                .all(|error| error["message"] == "execution error" && error["code"].is_null())
-    })
-}
-
 /// Finds the ID of a post, which is what its shortcode says in base 64
 ///
 /// IDs grow with time, and those from 2016 to 2081 take 11 characters. Threads has no older posts,
@@ -377,7 +348,7 @@ fn post_id(code: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::page::tests::page;
 
     #[test]
     fn checks_options() {
@@ -387,13 +358,20 @@ mod tests {
             Threads::with_options(options)
         };
 
-        let threads = change(|options| options.url.push_str("//")).unwrap();
-        assert_eq!(threads.options.url, "https://www.threads.com");
+        assert!(change(|options| options.sidecar = Some(String::new())).is_ok());
 
         for (result, name) in [
             (change(|options| options.url.clear()), "url"),
-            (change(|options| options.user.clear()), "user"),
-            (change(|options| options.thread.push('x')), "thread"),
+            (
+                change(|options| options.sidecar = Some(String::from("sidecar"))),
+                "sidecar",
+            ),
+            (
+                change(|options| options.user_agent.push('\n')),
+                "user_agent",
+            ),
+            (change(|options| options.language.clear()), "language"),
+            (change(|options| options.posts.push('x')), "posts"),
         ] {
             assert!(matches!(result, Err(SpoolsError::InvalidOption(found)) if found == name));
         }
@@ -421,42 +399,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn recognizes_missing_posts() {
-        assert!(is_missing(&json!({
-            "data": null,
-            "errors": [{"message": "execution error", "severity": "CRITICAL", "path": ["data"]}],
-        })));
+    // A post is its code, which starts with its author
+    fn node(code: &str) -> Value {
+        let user = json!({ "username": &code[..1] });
+        json!({ "node": { "code": code, "user": user, "taken_at": 1 } })
+    }
 
-        for other in [
-            json!({"data": null}),
-            json!({"errors": []}),
-            json!({"errors": [{"message": "Rate limit exceeded", "code": 1675004}]}),
-            json!({"errors": [{"message": "execution error", "code": 1675004}]}),
-        ] {
-            assert!(!is_missing(&other), "{other}");
-        }
+    fn thread(codes: &str) -> Value {
+        codes.split_whitespace().map(node).collect()
+    }
+
+    fn threads(list: &[&str]) -> Value {
+        list.iter()
+            .map(|codes| json!({ "node": { "posts": { "edges": thread(codes) } } }))
+            .collect()
     }
 
     #[test]
     fn keeps_the_whole_conversation() {
-        // Each post is its code, which starts with its author
-        let threads = |list: &[&str]| -> Vec<Vec<Subpost>> {
-            let edges: Vec<_> = list
-                .iter()
-                .map(|codes| {
-                    let items: Vec<_> = codes
-                        .split_whitespace()
-                        .map(|code| {
-                            let user = json!({ "username": &code[..1] });
-                            json!({ "post": { "code": code, "user": user, "taken_at": 1 } })
-                        })
-                        .collect();
-                    json!({ "node": { "thread_items": items } })
-                })
-                .collect();
-            raw::threads(&json!(edges))
-        };
         let show = |posts: &[Subpost]| -> String {
             posts
                 .iter()
@@ -467,24 +427,80 @@ mod tests {
                 .collect()
         };
 
-        for (list, code, expected) in [
+        for (code, containing, own, answers, expected) in [
             // Replies to other replies
-            (&["a1", "b1 c1 b2", "c2"][..], "a1", ("", "b1(c1 b2) c2() ")),
+            (
+                "a1",
+                "",
+                "",
+                &["b1 c1 b2", "c2"][..],
+                ("", "b1(c1 b2) c2() "),
+            ),
             // The author goes on
-            (&["a1 a2 a3", "b1"], "a1", ("", "a2() a3() b1() ")),
-            (&["a1 a2 b1 a3", "a4 c1"], "a1", ("", "a2(b1 a3) a4(c1) ")),
+            ("a1", "", "a2 a3", &["b1"], ("", "a2() a3() b1() ")),
+            (
+                "a1",
+                "a1 a2",
+                "a2 b1 a3",
+                &["a4 c1"],
+                ("", "a2(b1 a3) a4(c1) "),
+            ),
             // A reply, with what's above
-            (&["a1 b1 a2 b2", "c1"], "b1", ("a1() ", "a2(b2) c1() ")),
-            (&["a1", "b1"], "b1", ("a1() ", "")),
-            (&["", "a1", ""], "a1", ("", "")),
+            ("b1", "a1", "a2 b2", &["c1"], ("a1() ", "a2(b2) c1() ")),
+            ("b1", "a1 b1", "", &[], ("a1() ", "")),
+            // Nothing appears twice
+            ("a1", "a1", "a2", &["a2 b1", "b1", "a1"], ("", "a2() b1() ")),
         ] {
-            let (post, parents, replies) = conversation(threads(list), code).unwrap();
-            assert_eq!(post.code, code);
-            assert_eq!((&*show(&parents), &*show(&replies)), expected, "{list:?}");
+            let post = raw::post(&node(code)["node"]).unwrap();
+            let (parents, replies) = conversation(
+                &post,
+                raw::thread(&thread(containing)),
+                raw::thread(&thread(own)),
+                raw::threads(&threads(answers)),
+            );
+            assert_eq!(
+                (&*show(&parents), &*show(&replies)),
+                expected,
+                "{answers:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_page_of_a_post() {
+        let mut target = node("b1")["node"].clone();
+        target["text_post_app_info"] = json!({ "direct_reply_count": 9 });
+        let info = |info: Value| json!({ "media": { "id": "1", "text_post_app_info": info } });
+        let above = info(json!({ "containing_thread": { "posts": { "edges": thread("a1") } } }));
+        let below = info(json!({ "direct_replies": {
+            "edges": threads(&["c1 a2", "d1"]), "page_info": { "has_next_page": true },
+        }}));
+
+        let found = page(&[above.clone(), below, json!({ "media": target })]);
+        let post = read_post(&found, 7, "b1").unwrap();
+        assert_eq!((post.id.as_str(), post.reply_count), ("7", 9));
+        assert_eq!(post.author.username, "b");
+        assert_eq!((post.parents.len(), post.replies.len()), (1, 2));
+        assert_eq!(post.replies[0].replies[0].code, "a2");
+        assert!(post.more_replies);
+
+        // Only the thread that contains it has it
+        let post = read_post(&page(std::slice::from_ref(&above)), 7, "a1").unwrap();
+        assert!(post.parents.is_empty() && post.replies.is_empty() && !post.more_replies);
+
+        // It's only missing if Threads didn't take it anywhere. Otherwise, something went wrong
+        for (address, code, missing) in [
+            ("https://www.threads.com/t/zz", "zz", true),
+            ("https://www.threads.com/@z/post/zz", "zz", false),
+            ("https://www.threads.com/t/b1", "b1", false),
+        ] {
+            assert_eq!(is_missing(&found, address, code), missing, "{address}");
         }
 
-        assert!(conversation(threads(&["a1", "b1"]), "c1").is_none());
-        assert!(conversation(vec![], "c1").is_none());
+        for other in [&[above][..], &[]] {
+            let error = read_post(&page(other), 7, "zz").unwrap_err();
+            assert!(matches!(error, SpoolsError::InvalidResponse));
+        }
     }
 
     #[test]
