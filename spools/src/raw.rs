@@ -4,7 +4,7 @@
 
 use crate::{
     media::{Media, MediaKind},
-    post::Subpost,
+    post::{Quote, Subpost},
     user::Author,
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
@@ -128,9 +128,17 @@ struct ReplyTo {
 }
 
 #[derive(Debug, Default, Deserialize)]
+struct ShareInfo {
+    #[serde(default, deserialize_with = "lenient")]
+    quoted_post: Value,
+}
+
+#[derive(Debug, Default, Deserialize)]
 struct PostInfo {
     #[serde(default, deserialize_with = "lenient")]
     reply_to_author: ReplyTo,
+    #[serde(default, deserialize_with = "lenient")]
+    share_info: ShareInfo,
 }
 
 #[derive(Debug, Deserialize)]
@@ -160,7 +168,31 @@ struct ThreadItem {
 pub(crate) type Item = (Subpost, String);
 
 impl From<ThreadItem> for Item {
-    fn from(ThreadItem { post }: ThreadItem) -> Self {
+    fn from(ThreadItem { mut post }: ThreadItem) -> Self {
+        let quoted = std::mem::take(&mut post.text_post_app_info.share_info.quoted_post);
+        let reply_to = std::mem::take(&mut post.text_post_app_info.reply_to_author.username);
+
+        let mut post = Subpost::from(post);
+        post.quote = quote(quoted);
+
+        (post, reply_to)
+    }
+}
+
+/// Reads a quoted post. The ones that visitors can't see come with little more than an ID
+fn quote(post: Value) -> Option<Quote> {
+    if post.is_null() {
+        return None;
+    }
+
+    Some(match serde_json::from_value::<RawPost>(post) {
+        Ok(post) => Quote::Post(Box::new(post.into())),
+        Err(_) => Quote::Unavailable,
+    })
+}
+
+impl From<RawPost> for Subpost {
+    fn from(post: RawPost) -> Self {
         let attached: Vec<RawMedia> = if !post.carousel_media.is_empty() {
             read_all("attachment", post.carousel_media)
         } else if !post.media.is_empty() {
@@ -169,24 +201,22 @@ impl From<ThreadItem> for Item {
             vec![]
         };
 
-        (
-            Subpost {
-                code: post.code,
-                author: Author {
-                    username: post.user.username,
-                    pfp: post.user.profile_pic_url,
-                    verified: post.user.is_verified,
-                },
-                date: post.taken_at.into(),
-                body: post.caption.text,
-                media: attached
-                    .into_iter()
-                    .filter_map(RawMedia::into_media)
-                    .collect(),
-                likes: post.like_count,
+        Subpost {
+            code: post.code,
+            author: Author {
+                username: post.user.username,
+                pfp: post.user.profile_pic_url,
+                verified: post.user.is_verified,
             },
-            post.text_post_app_info.reply_to_author.username,
-        )
+            date: post.taken_at.into(),
+            body: post.caption.text,
+            media: attached
+                .into_iter()
+                .filter_map(RawMedia::into_media)
+                .collect(),
+            quote: None,
+            likes: post.like_count,
+        }
     }
 }
 
@@ -359,6 +389,30 @@ mod tests {
 
         let single = read(vec![post(json!({ "image_versions2": sizes }))]).remove(0);
         assert_eq!(single.0.media.len(), 1);
+    }
+
+    #[test]
+    fn reads_quotes() {
+        let quoting = |quoted: Value| {
+            let info = json!({ "share_info": { "quoted_post": quoted } });
+            let changes = json!({ "caption": null, "text_post_app_info": info });
+            read(vec![post(changes)]).remove(0).0.quote
+        };
+
+        let inner = json!({ "share_info": { "quoted_post": post(json!({}))["post"] } });
+        let quoted = post(json!({ "code": "quoted", "text_post_app_info": inner }));
+        let Some(Quote::Post(quoted)) = quoting(quoted["post"].clone()) else {
+            panic!("the quoted post is missing");
+        };
+        assert_eq!(
+            (quoted.code.as_str(), quoted.body.as_str()),
+            ("quoted", "hi")
+        );
+        assert!(quoted.quote.is_none());
+
+        assert!(quoting(json!(null)).is_none());
+        let deleted = json!({ "id": "1", "pk": "1", "text_post_app_info": {} });
+        assert!(matches!(quoting(deleted), Some(Quote::Unavailable)));
     }
 
     #[test]

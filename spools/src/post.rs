@@ -10,6 +10,7 @@ pub struct Post {
     pub date: u64,
     pub body: String,
     pub media: Vec<Media>,
+    pub quote: Option<Quote>,
     pub likes: u64,
     pub parents: Vec<Subpost>,
     pub replies: Vec<Subpost>,
@@ -23,7 +24,16 @@ pub struct Subpost {
     pub date: u64,
     pub body: String,
     pub media: Vec<Media>,
+    pub quote: Option<Quote>,
     pub likes: u64,
+}
+
+/// Post quoted by another one
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum Quote {
+    Post(Box<Subpost>),
+    /// It was deleted, or it isn't public
+    Unavailable,
 }
 
 impl Subpost {

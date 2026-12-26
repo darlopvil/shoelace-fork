@@ -7,6 +7,24 @@ use actix_web::{
 };
 use chrono::{TimeZone, Utc};
 use rss::{ChannelBuilder, ImageBuilder, Item, ItemBuilder};
+use spools::{Quote, Subpost};
+
+// Text of a post, followed by the post it quotes
+fn description(post: &Subpost, base_url: &str) -> String {
+    let body = to_html(&post.body, base_url);
+
+    match &post.quote {
+        Some(Quote::Post(quoted)) => {
+            let author = to_html(&format!("@{}", quoted.author.username), base_url);
+            let quoted = to_html(&quoted.body, base_url);
+            format!("{body}<blockquote><p>{author}</p>{quoted}</blockquote>")
+        }
+        Some(Quote::Unavailable) => {
+            format!("{body}<blockquote>This post is not available</blockquote>")
+        }
+        None => body,
+    }
+}
 
 // Build an RSS feed for a profile
 #[get("/{user}")]
@@ -33,7 +51,7 @@ pub(crate) async fn user(
                             date.format("%Y-%m-%d")
                         ))
                         .link(format!("{}/t/{}", store.base_url, post.code))
-                        .description(to_html(&post.body, &store.base_url))
+                        .description(description(post, &store.base_url))
                         .author(format!("@{}", post.author.username))
                         .pub_date(date.to_rfc2822())
                         .build()

@@ -25,7 +25,7 @@ mod user;
 
 pub use error::{SpoolsError, Types};
 pub use media::{Media, MediaKind};
-pub use post::{Post, Subpost};
+pub use post::{Post, Quote, Subpost};
 pub use threads::Threads;
 pub use user::{Author, User};
 

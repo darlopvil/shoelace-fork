@@ -1,6 +1,6 @@
 use crate::{common::cache::Cache, proxy, Error, ShoelaceData};
 use actix_web::web::Data;
-use spools::{Media, Post, Subpost, Threads, User};
+use spools::{Media, Post, Quote, Subpost, Threads, User};
 
 lazy_static! {
     // Every visit shares the same client, and with it its open connections
@@ -21,10 +21,21 @@ fn proxy_media(media: &mut Vec<Media>, data: &ShoelaceData) {
     media.retain(|file| !file.content.is_empty());
 }
 
+fn proxy_post(post: &mut Subpost, data: &ShoelaceData) {
+    post.author.pfp = proxy::link(&post.author.pfp, data);
+    proxy_media(&mut post.media, data);
+    proxy_quote(&mut post.quote, data);
+}
+
+fn proxy_quote(quote: &mut Option<Quote>, data: &ShoelaceData) {
+    if let Some(Quote::Post(post)) = quote {
+        proxy_post(post, data);
+    }
+}
+
 fn proxy_posts(posts: &mut [Subpost], data: &ShoelaceData) {
     for post in posts {
-        post.author.pfp = proxy::link(&post.author.pfp, data);
-        proxy_media(&mut post.media, data);
+        proxy_post(post, data);
     }
 }
 
@@ -61,6 +72,7 @@ pub(crate) async fn post(post: String, store: Data<ShoelaceData>) -> Result<Post
 
     resp.author.pfp = proxy::link(&resp.author.pfp, &store);
     proxy_media(&mut resp.media, &store);
+    proxy_quote(&mut resp.quote, &store);
     proxy_posts(&mut resp.parents, &store);
     proxy_posts(&mut resp.replies, &store);
 

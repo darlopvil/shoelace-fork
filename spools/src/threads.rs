@@ -210,6 +210,7 @@ impl Threads {
                     date: out.0.date,
                     body: out.0.body.to_owned(),
                     media: out.0.media.to_owned(),
+                    quote: out.0.quote.to_owned(),
                     likes: out.0.likes.to_owned(),
                     parents,
                     replies,

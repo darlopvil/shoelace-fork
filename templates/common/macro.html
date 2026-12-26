@@ -38,34 +38,44 @@
 	{%- endif -%}
 {% endmacro suffix %}
 
+{# Author and date of a post #}
+{% macro header(post, clickable) %}
+	<div class="post-header">
+		{%- if post.author.pfp -%}
+			<img class="post-pfp" src="{{post.author.pfp}}">
+		{%- endif -%}
+		<a class="post-username" href="/@{{post.author.username}}">@{{post.author.username}}</a>
+		{# Add verification badge if user is verified #}
+		{%- if post.author.verified -%}
+			<img class="post-verified" src="/static/img/verified.svg" alt="Verified" title="Verified">
+		{%- endif -%}
+		<p class="base-inline-separator">•</p>
+		<p class="post-faint">
+		{# Make timestamp clickable if it's a subpost #}
+		{%- if clickable and post.code -%}
+			<a class="post-clickable-time" href="/t/{{post.code}}">
+		{%- endif -%}
+		{{ post.date | date }}
+		{% if clickable and post.code %}
+			</a>
+		{% endif %}
+		</p>
+	</div>
+{% endmacro header %}
+
 {# Post structure #}
 {% macro post(post, clickable) %}
 	<div class="post">
-		<div class="post-header">
-			{%- if post.author.pfp -%}
-				<img class="post-pfp" src="{{post.author.pfp}}">
-			{%- endif -%}
-			<a class="post-username" href="/@{{post.author.username}}">@{{post.author.username}}</a>
-			{# Add verification badge if user is verified #}
-			{%- if post.author.verified -%}
-				<img class="post-verified" src="/static/img/verified.svg" alt="Verified" title="Verified">
-			{%- endif -%}
-			<p class="base-inline-separator">•</p>
-			<p class="post-faint">
-			{# Make timestamp clickable if it's a subpost #}
-			{%- if clickable and post.code -%}
-				<a class="post-clickable-time" href="/t/{{post.code}}">
-			{%- endif -%}
-			{{ post.date | date }}
-			{% if clickable and post.code %}
-				</a>
-			{% endif %}
-			</p>
-		</div>
-		<p class="post-body">{{ post.body | rich_text }}</p>
+		{{ self::header(post=post, clickable=clickable) }}
+		{%- if post.body -%}
+			<p class="post-body">{{ post.body | rich_text }}</p>
+		{%- endif -%}
 		{# Add attachments if the post has any #}
 		{%- if post.media | length > 0 -%}
 			{{ self::media(media=post.media, subpost=clickable) }}
+		{%- endif -%}
+		{%- if post.quote -%}
+			{{ self::quote(quote=post.quote) }}
 		{%- endif -%}
 		<div class="post-footer">
 			<img class="post-heart" src="/static/img/heart.svg" title="Likes" alt="Likes:">
@@ -73,6 +83,23 @@
 		</div>
 	</div>
 {% endmacro post %}
+
+{# Post quoted by another one #}
+{% macro quote(quote) %}
+	<blockquote class="post-quote">
+		{%- if quote.Post -%}
+			{{ self::header(post=quote.Post, clickable=true) }}
+			{%- if quote.Post.body -%}
+				<p class="post-body">{{ quote.Post.body | rich_text }}</p>
+			{%- endif -%}
+			{%- if quote.Post.media | length > 0 -%}
+				{{ self::media(media=quote.Post.media, subpost=true) }}
+			{%- endif -%}
+		{%- else -%}
+			<p class="post-faint">This post is not available</p>
+		{%- endif -%}
+	</blockquote>
+{% endmacro quote %}
 
 {# Return subpost, with its customized styling #}
 {% macro subpost(post) %}

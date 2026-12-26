@@ -295,10 +295,11 @@ mod tests {
         let media = json!([{
             "kind": "Image", "alt": hostile, "content": hostile, "thumbnail": hostile
         }]);
-        let post = json!({
+        let mut post = json!({
             "id": "1", "code": hostile, "author": author, "date": 1, "body": hostile,
-            "media": media, "likes": 1, "parents": [], "replies": [],
+            "media": media, "quote": null, "likes": 1, "parents": [], "replies": [],
         });
+        post["quote"] = json!({ "Post": post.clone() });
         let user = json!({
             "id": 1, "name": hostile, "pfp": hostile, "verified": false, "bio": hostile,
             "followers": 1, "posts": [post],
@@ -327,6 +328,7 @@ mod tests {
                 assert!(!html.contains(markup), "{markup} in {template}");
             }
             assert!(html.contains("&lt;script&gt;alert(1)&lt;"));
+            assert!(html.contains("<blockquote"));
         }
     }
 }

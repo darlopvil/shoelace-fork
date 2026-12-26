@@ -78,6 +78,16 @@
 	object-fit: contain;
 }
 
+/* Post quoted by another one */
+.post-quote {
+	width: 100%;
+	box-sizing: border-box;
+	margin: 8pt 0 0 0;
+	padding: 8pt 10pt;
+	border: 1px solid #8886;
+	border-radius: 12pt;
+}
+
 /* Includes like count */
 .post-footer {
 	display: flex;
