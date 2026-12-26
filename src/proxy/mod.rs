@@ -11,7 +11,7 @@ use tokio::{sync::Semaphore, time::timeout};
 use tracing::warn;
 
 // Where Threads keeps its pictures and videos. Nothing else can be requested through the proxy
-const HOSTS: [&str; 2] = [".cdninstagram.com", ".fbcdn.net"];
+pub(crate) const HOSTS: [&str; 2] = [".cdninstagram.com", ".fbcdn.net"];
 
 // Threads doesn't accept files bigger than 1 GB
 const MAX_SIZE: u64 = 1024 * 1024 * 1024;

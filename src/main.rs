@@ -18,6 +18,7 @@ mod test;
 // Main application begins here
 use crate::common::{
     config::{Backends, Settings, Tls},
+    headers,
     limit::Limiter,
 };
 use actix_web::{dev::ServiceResponse, middleware::Logger, web, App, HttpServer};
@@ -204,6 +205,7 @@ async fn main() -> std::io::Result<()> {
     let mut server = HttpServer::new(move || {
         // Defines app base
         let mut app = App::new()
+            .wrap(headers::security(data.proxy, &data.base_url))
             // Start web request logger
             .wrap(
                 Logger::new(
