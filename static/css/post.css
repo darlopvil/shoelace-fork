@@ -44,33 +44,33 @@
 /* Container for attachments */
 .post-media {
 	display: flex;
-	border-radius: 12pt;
-	width: 100%;
-	overflow: hidden;
-	box-sizing: border-box;
-	gap: 4px;
-	justify-content: center;
 	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 4px;
+	width: 100%;
 	margin-top: 8pt;
 }
 
-/* Container for each row of two objects */
-.post-media-row {
+/* Opens a picture in its original size */
+.post-media-link {
 	display: flex;
-	flex-direction: row;
-	overflow: hidden;
-	box-sizing: border-box;
-	gap: inherit;
-	justify-content: center;
-	flex-wrap: nowrap;
+	max-width: 100%;
 }
 
-/* Single object */
+/* Single object. Its size comes from the page */
 .post-media-object {
-	object-fit: cover;
-	overflow: hidden;
+	box-sizing: border-box;
 	max-width: 100%;
-	flex: 1;
+	height: auto;
+	object-fit: contain;
+	border: 1px solid #8884;
+	border-radius: 12pt;
+}
+
+/* Post with contents that can't be shown */
+.post-empty {
+	color: #888;
+	font-style: italic;
 }
 
 /* If not applied, post will cover the viewport's width */

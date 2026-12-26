@@ -30,6 +30,9 @@ fn read_all<T: DeserializeOwned>(kind: &str, values: Vec<Value>) -> Vec<T> {
         .collect()
 }
 
+/// Space that a thumbnail should be able to fill
+const THUMBNAIL: (f64, f64) = (600.0, 500.0);
+
 #[derive(Debug, Default, Deserialize)]
 struct Image {
     url: String,
@@ -84,12 +87,13 @@ impl RawMedia {
             return None;
         };
 
-        // Finds a smaller image that isn't cropped
-        let same_ratio: Vec<&Image> = images
+        // Finds the smallest image that is big enough, and that isn't cropped
+        let scale = (THUMBNAIL.0 / main.width).min(THUMBNAIL.1 / main.height);
+        let thumbnail = images
             .iter()
-            .filter(|image| image.ratio() == main.ratio())
-            .collect();
-        let thumbnail = same_ratio.get(same_ratio.len() / 3).unwrap_or(&main);
+            .filter(|image| image.ratio() == main.ratio() && image.width >= main.width * scale)
+            .min_by(|a, b| a.width.total_cmp(&b.width))
+            .unwrap_or(main);
 
         Some(Media {
             kind: match video {
@@ -98,6 +102,8 @@ impl RawMedia {
             },
             alt: self.accessibility_caption,
             thumbnail: thumbnail.url.clone(),
+            width: main.width as u32,
+            height: main.height as u32,
             content: match video {
                 Some(video) => video.url,
                 None => main.url.clone(),
@@ -358,7 +364,7 @@ mod tests {
     #[test]
     fn picks_media() {
         let sizes = json!({ "candidates": [
-            picture("big", 1000, 500), picture("crop", 500, 500),
+            picture("big", 1000, 500), picture("crop", 700, 700),
             picture("mid", 600, 300), picture("small", 200, 100),
         ]});
         let carousel = json!([
@@ -386,6 +392,8 @@ mod tests {
             ]
         );
         assert!(matches!(media[1].kind, MediaKind::Video));
+        assert_eq!((media[0].width, media[0].height), (1000, 500));
+        assert_eq!((media[2].width, media[2].height), (0, 0));
 
         let single = read(vec![post(json!({ "image_versions2": sizes }))]).remove(0);
         assert_eq!(single.0.media.len(), 1);

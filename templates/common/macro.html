@@ -76,6 +76,12 @@
 		{%- endif -%}
 		{%- if post.quote -%}
 			{{ self::quote(quote=post.quote) }}
+		{%- elif not post.body and post.media | length == 0 -%}
+			<p class="post-body post-empty">Threads didn't say what's in this post
+			{%- if post.code -%}
+				. <a href="https://www.threads.com/@{{post.author.username}}/post/{{post.code}}" rel="noreferrer">Open it there</a>
+			{%- endif -%}
+			</p>
 		{%- endif -%}
 		<div class="post-footer">
 			<img class="post-heart" src="/static/img/heart.svg" title="Likes" alt="Likes:">
@@ -110,28 +116,19 @@
 
 {# Append media to post #}
 {% macro media(media, subpost) %}
+	{%- set count = media | length -%}
 	<div class="post-media">
 		{%- for object in media -%}
-			{# Check whether post has to be added to a row #}
-			{%- if loop.index is odd and media | length % 2 == 0 or loop.index is odd and not loop.last and loop.index != media | length - 1 -%}
-				<div class="post-media-row">
-			{%- endif -%}
-
-			{# Embed media depending on type and whether it's subposted or not #}
-			{%- if object.kind == "Image" and not subpost -%}
-				<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" src="{{object.content}}">
-			{%- elif object.kind == "Image" -%}
-				<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" src="{{object.thumbnail}}">
+			{%- if object.kind == "Image" -%}
+				<a class="post-media-link" href="{{object.content}}">
+					<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" {{ object | fit(count=count) }}
+						src="{% if subpost %}{{object.thumbnail}}{% else %}{{object.content}}{% endif %}">
+				</a>
 			{%- else -%}
 				{# Lists can have many videos, so nothing is downloaded until one is played #}
 				<video controls{% if subpost %} preload="none"{% endif %} class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}"
-					poster="{{object.thumbnail}}" src="{{object.content}}">
+					{{ object | fit(count=count) }} poster="{{object.thumbnail}}" src="{{object.content}}">
 				</video>
-			{%- endif -%}
-		
-			{# Close row after second object is added #}
-			{%- if loop.index is even and media | length % 2 == 0 or loop.index is even and not loop.last -%}
-				</div>
 			{%- endif -%}
 		{%- endfor -%}
 	</div>

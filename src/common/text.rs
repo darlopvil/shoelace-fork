@@ -174,11 +174,44 @@ impl Filter for RichText {
     }
 }
 
+// Most space that an attachment can take in a post, alone and next to others
+const ALONE: (f64, f64) = (600.0, 500.0);
+const TOGETHER: (f64, f64) = (400.0, 300.0);
+
+// Writes the size of an attachment as HTML attributes, so that it's never bigger than the original,
+// and so that the page doesn't move while it loads
+pub(crate) struct Fit;
+
+impl Filter for Fit {
+    fn filter(&self, media: &Value, args: &HashMap<String, Value>) -> tera::Result<Value> {
+        let side = |name: &str| media[name].as_f64().filter(|side| *side > 0.0);
+        let (Some(width), Some(height)) = (side("width"), side("height")) else {
+            return Ok(Value::String(String::new()));
+        };
+
+        let alone = args.get("count").and_then(Value::as_u64) == Some(1);
+        let (max_width, max_height) = if alone { ALONE } else { TOGETHER };
+        let scale = (max_width / width).min(max_height / height).min(1.0);
+
+        Ok(Value::String(format!(
+            "width=\"{:.0}\" height=\"{:.0}\"",
+            (width * scale).max(1.0),
+            (height * scale).max(1.0)
+        )))
+    }
+
+    fn is_safe(&self) -> bool {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::to_html;
+    use super::{to_html, Fit};
     use crate::TEMPLATES;
     use serde_json::json;
+    use std::collections::HashMap;
+    use tera::Filter;
 
     const HOSTILE: [&str; 6] = [
         "<script>alert(1)</script>",
@@ -286,6 +319,30 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn attachments_fit() {
+        let fit = |width, height, count| {
+            let args = HashMap::from([(String::from("count"), json!(count))]);
+            let media = json!({ "width": width, "height": height });
+            Fit.filter(&media, &args).unwrap()
+        };
+
+        for (width, height, count, expected) in [
+            (1080, 1350, 1, "width=\"400\" height=\"500\""),
+            (1920, 1080, 1, "width=\"600\" height=\"338\""),
+            (1080, 1350, 3, "width=\"240\" height=\"300\""),
+            // Small pictures stay as they are
+            (320, 240, 1, "width=\"320\" height=\"240\""),
+            (9000, 1, 1, "width=\"600\" height=\"1\""),
+            (0, 0, 1, ""),
+        ] {
+            assert_eq!(fit(width, height, count), expected);
+        }
+
+        let hostile = json!({ "width": "1\" onload=\"x", "height": 5 });
+        assert_eq!(Fit.filter(&hostile, &HashMap::new()).unwrap(), "");
     }
 
     #[test]
