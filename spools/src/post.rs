@@ -12,6 +12,7 @@ pub struct Post {
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
     pub likes: u64,
+    /// Posts above this one, from the first of the conversation
     pub parents: Vec<Subpost>,
     pub replies: Vec<Subpost>,
 }
@@ -26,6 +27,9 @@ pub struct Subpost {
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
     pub likes: u64,
+    /// Rest of the conversation that follows a reply. Each post answers the one before
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<Subpost>,
 }
 
 /// Post quoted by another one

@@ -30,6 +30,7 @@ fn proxy_post(post: &mut Subpost, data: &ShoelaceData) {
     post.author.pfp = proxy::link(&post.author.pfp, data);
     proxy_media(&mut post.media, data);
     proxy_quote(&mut post.quote, data);
+    proxy_posts(&mut post.replies, data);
 }
 
 fn proxy_quote(quote: &mut Option<Quote>, data: &ShoelaceData) {

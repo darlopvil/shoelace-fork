@@ -111,6 +111,14 @@
 {% macro subpost(post) %}
 	<div class="subpost">
 		{{ self::post(post=post, clickable=true) }}
+		{# Rest of the conversation, if there's any #}
+		{%- if post.replies -%}
+			<div class="subpost-replies">
+				{%- for reply in post.replies -%}
+					{{ self::post(post=reply, clickable=true) }}
+				{%- endfor -%}
+			</div>
+		{%- endif -%}
 	</div>
 {% endmacro subpost %}
 

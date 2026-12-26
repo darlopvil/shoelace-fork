@@ -245,7 +245,7 @@ impl Threads {
                 return Err(SpoolsError::deserialize_error(&resp));
             }
 
-            raw::posts(edges)
+            raw::threads(edges)
         };
 
         Ok(User {
@@ -257,7 +257,7 @@ impl Threads {
             verified: user.is_verified,
             private,
             followers: user.follower_count,
-            posts: posts.into_iter().map(|post| post.0).collect(),
+            posts: posts.into_iter().flatten().collect(),
         })
     }
 
@@ -267,55 +267,70 @@ impl Threads {
 
         let resp = self.query(Query::Thread, &id.to_string()).await?;
 
-        let check = resp.pointer("/data/data/edges");
-        let post: Post;
-
-        if let Some(edges @ Value::Array(_)) = check {
-            let subposts = raw::posts(edges);
-
-            if let Some(out) = subposts.iter().find(|post| post.0.code == code) {
-                let slices: Vec<_> = subposts
-                    .split(|out| out.0.code == code)
-                    .collect::<Vec<&[(Subpost, String)]>>();
-
-                let parents = match slices.first() {
-                    Some(val) => val.iter().map(|post| post.clone().0).collect(),
-                    None => vec![],
-                };
-
-                let replies = match slices.iter().last() {
-                    Some(val) => val
-                        .iter()
-                        .filter(|val| val.1 == out.0.author.username)
-                        .map(|post| post.clone().0)
-                        .collect(),
-                    None => vec![],
-                };
-
-                post = Post {
-                    id: id.to_string(),
-                    author: out.0.author.to_owned(),
-                    date: out.0.date,
-                    body: out.0.body.to_owned(),
-                    media: out.0.media.to_owned(),
-                    quote: out.0.quote.to_owned(),
-                    likes: out.0.likes.to_owned(),
-                    parents,
-                    replies,
-                }
-            } else {
-                return Err(SpoolsError::NotFound(Types::Post));
-            }
-        } else {
+        let Some(edges @ Value::Array(_)) = resp.pointer("/data/data/edges") else {
             return Err(if is_missing(&resp) {
                 SpoolsError::NotFound(Types::Post)
             } else {
                 SpoolsError::deserialize_error(&resp)
             });
-        }
+        };
 
-        Ok(post)
+        let (post, parents, replies) =
+            conversation(raw::threads(edges), code).ok_or(SpoolsError::NotFound(Types::Post))?;
+
+        Ok(Post {
+            id: id.to_string(),
+            author: post.author,
+            date: post.date,
+            body: post.body,
+            media: post.media,
+            quote: post.quote,
+            likes: post.likes,
+            parents,
+            replies,
+        })
     }
+}
+
+/// Finds a post in its conversation, along with the ones above it and its replies
+fn conversation(
+    mut threads: Vec<Vec<Subpost>>,
+    code: &str,
+) -> Option<(Subpost, Vec<Subpost>, Vec<Subpost>)> {
+    let (thread, position) = threads.iter().enumerate().find_map(|(thread, posts)| {
+        let position = posts.iter().position(|post| post.code == code)?;
+        Some((thread, position))
+    })?;
+
+    let others = threads.split_off(thread + 1);
+    let mut below = threads.last_mut()?.split_off(position);
+    let post = below.remove(0);
+    let parents = threads.into_iter().flatten().collect();
+
+    // The author can go on in more posts. Those are as important as this one, so they go one by one
+    let own = below
+        .iter()
+        .take_while(|reply| reply.author.username == post.author.username)
+        .count();
+    let answers = below.split_off(own);
+    let mut replies = below;
+    match replies.last_mut() {
+        Some(last) => last.replies = answers,
+        None => replies.extend(together(answers)),
+    }
+
+    replies.extend(others.into_iter().filter_map(together));
+
+    Some((post, parents, replies))
+}
+
+/// Puts the posts of a thread inside the first one
+fn together(mut thread: Vec<Subpost>) -> Option<Subpost> {
+    let rest = thread.split_off(thread.len().min(1));
+    let mut first = thread.pop()?;
+    first.replies = rest;
+
+    Some(first)
 }
 
 /// Whether something can be a username
@@ -419,6 +434,55 @@ mod tests {
         ] {
             assert!(!is_missing(&other), "{other}");
         }
+    }
+
+    #[test]
+    fn keeps_the_whole_conversation() {
+        // Each post is its code, which starts with its author
+        let threads = |list: &[&str]| -> Vec<Vec<Subpost>> {
+            let edges: Vec<_> = list
+                .iter()
+                .map(|codes| {
+                    let items: Vec<_> = codes
+                        .split_whitespace()
+                        .map(|code| {
+                            let user = json!({ "username": &code[..1] });
+                            json!({ "post": { "code": code, "user": user, "taken_at": 1 } })
+                        })
+                        .collect();
+                    json!({ "node": { "thread_items": items } })
+                })
+                .collect();
+            raw::threads(&json!(edges))
+        };
+        let show = |posts: &[Subpost]| -> String {
+            posts
+                .iter()
+                .map(|post| {
+                    let codes: Vec<_> = post.replies.iter().map(|post| &*post.code).collect();
+                    format!("{}({}) ", post.code, codes.join(" "))
+                })
+                .collect()
+        };
+
+        for (list, code, expected) in [
+            // Replies to other replies
+            (&["a1", "b1 c1 b2", "c2"][..], "a1", ("", "b1(c1 b2) c2() ")),
+            // The author goes on
+            (&["a1 a2 a3", "b1"], "a1", ("", "a2() a3() b1() ")),
+            (&["a1 a2 b1 a3", "a4 c1"], "a1", ("", "a2(b1 a3) a4(c1) ")),
+            // A reply, with what's above
+            (&["a1 b1 a2 b2", "c1"], "b1", ("a1() ", "a2(b2) c1() ")),
+            (&["a1", "b1"], "b1", ("a1() ", "")),
+            (&["", "a1", ""], "a1", ("", "")),
+        ] {
+            let (post, parents, replies) = conversation(threads(list), code).unwrap();
+            assert_eq!(post.code, code);
+            assert_eq!((&*show(&parents), &*show(&replies)), expected, "{list:?}");
+        }
+
+        assert!(conversation(threads(&["a1", "b1"]), "c1").is_none());
+        assert!(conversation(vec![], "c1").is_none());
     }
 
     #[test]

@@ -331,6 +331,8 @@ mod tests {
             "media": media, "quote": null, "likes": 1, "parents": [], "replies": [],
         });
         post["quote"] = json!({ "Post": post.clone() });
+        post["replies"] = json!([post.clone()]);
+        post["replies"] = json!([post.clone()]);
         let user = json!({
             "id": 1, "name": hostile, "pfp": hostile, "verified": false, "bio": hostile,
             "followers": 1, "posts": [post],

@@ -128,12 +128,6 @@ struct Caption {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct ReplyTo {
-    #[serde(default, deserialize_with = "lenient")]
-    username: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
 struct ShareInfo {
     #[serde(default, deserialize_with = "lenient")]
     quoted_post: Value,
@@ -141,8 +135,6 @@ struct ShareInfo {
 
 #[derive(Debug, Default, Deserialize)]
 struct PostInfo {
-    #[serde(default, deserialize_with = "lenient")]
-    reply_to_author: ReplyTo,
     #[serde(default, deserialize_with = "lenient")]
     share_info: ShareInfo,
 }
@@ -170,18 +162,14 @@ struct ThreadItem {
     post: RawPost,
 }
 
-/// A post, and the username it replies to, which is empty when it isn't a reply
-pub(crate) type Item = (Subpost, String);
-
-impl From<ThreadItem> for Item {
+impl From<ThreadItem> for Subpost {
     fn from(ThreadItem { mut post }: ThreadItem) -> Self {
         let quoted = std::mem::take(&mut post.text_post_app_info.share_info.quoted_post);
-        let reply_to = std::mem::take(&mut post.text_post_app_info.reply_to_author.username);
 
         let mut post = Subpost::from(post);
         post.quote = quote(quoted);
 
-        (post, reply_to)
+        post
     }
 }
 
@@ -222,24 +210,24 @@ impl From<RawPost> for Subpost {
                 .collect(),
             quote: None,
             likes: post.like_count,
+            replies: vec![],
         }
     }
 }
 
-/// Reads every post inside a list of threads, in order
-pub(crate) fn posts(edges: &Value) -> Vec<Item> {
-    let items = edges
+/// Reads a list of threads. Each one has a post, followed by the ones that answer it in a row
+pub(crate) fn threads(edges: &Value) -> Vec<Vec<Subpost>> {
+    edges
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|edge| edge.pointer("/node/thread_items")?.as_array())
-        .flatten()
-        .cloned()
-        .collect();
-
-    read_all::<ThreadItem>("post", items)
-        .into_iter()
-        .map(Item::from)
+        .map(|items| {
+            read_all::<ThreadItem>("post", items.clone())
+                .into_iter()
+                .map(Subpost::from)
+                .collect()
+        })
         .collect()
 }
 
@@ -313,7 +301,6 @@ mod tests {
             "image_versions2": { "candidates": [] },
             "video_versions": null,
             "accessibility_caption": null,
-            "text_post_app_info": { "reply_to_author": { "username": "leo" } },
         });
         for (key, value) in changes.as_object().unwrap() {
             post[key] = value.clone();
@@ -322,20 +309,19 @@ mod tests {
         json!({ "post": post })
     }
 
-    fn read(items: Vec<Value>) -> Vec<Item> {
-        posts(&json!([{ "node": { "thread_items": items } }]))
+    fn read(items: Vec<Value>) -> Vec<Subpost> {
+        threads(&json!([{ "node": { "thread_items": items } }])).remove(0)
     }
 
     #[test]
     fn reads_a_whole_post() {
-        let (post, reply_to) = read(vec![post(json!({}))]).remove(0);
+        let post = read(vec![post(json!({}))]).remove(0);
 
         assert_eq!((post.code.as_str(), post.body.as_str()), ("abc", "hi"));
         assert_eq!((post.date, post.likes), (1, 5));
         assert_eq!(post.author.username, "ana");
         assert_eq!(post.author.pfp, "pfp");
         assert!(post.author.verified && post.media.is_empty());
-        assert_eq!(reply_to, "leo");
     }
 
     #[test]
@@ -352,9 +338,9 @@ mod tests {
         ]);
 
         assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].0.code, "good");
+        assert_eq!(posts[0].code, "good");
         for edges in [json!(null), json!({}), json!([{}, null, { "node": null }])] {
-            assert!(super::posts(&edges).is_empty());
+            assert!(threads(&edges).is_empty());
         }
     }
 
@@ -385,7 +371,6 @@ mod tests {
         ]);
         let media = read(vec![post(json!({ "carousel_media": carousel }))])
             .remove(0)
-            .0
             .media;
         let found: Vec<_> = media
             .iter()
@@ -405,7 +390,7 @@ mod tests {
         assert_eq!((media[2].width, media[2].height), (0, 0));
 
         let single = read(vec![post(json!({ "image_versions2": sizes }))]).remove(0);
-        assert_eq!(single.0.media.len(), 1);
+        assert_eq!(single.media.len(), 1);
     }
 
     #[test]
@@ -413,7 +398,7 @@ mod tests {
         let quoting = |quoted: Value| {
             let info = json!({ "share_info": { "quoted_post": quoted } });
             let changes = json!({ "caption": null, "text_post_app_info": info });
-            read(vec![post(changes)]).remove(0).0.quote
+            read(vec![post(changes)]).remove(0).quote
         };
 
         let inner = json!({ "share_info": { "quoted_post": post(json!({}))["post"] } });

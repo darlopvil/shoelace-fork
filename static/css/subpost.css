@@ -7,6 +7,24 @@
 	align-items: center;
 }
 
+/* What others answered to a subpost, next to a line that joins it all */
+.subpost-replies {
+	box-sizing: border-box;
+	width: 90%;
+	margin-bottom: 28pt;
+	padding-left: 12pt;
+	border-left: 2px solid #8886;
+}
+
+.subpost-replies > .post {
+	width: 100%;
+	margin: 0 0 20pt 0;
+}
+
+.subpost-replies > .post:last-child {
+	margin-bottom: 0;
+}
+
 /* Opens subposts */
 .post-clickable-time {
 	color: #bbb;
