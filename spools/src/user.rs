@@ -14,6 +14,16 @@ pub struct User {
     pub followers: u64,
     pub links: Vec<String>,
     pub posts: Vec<Subpost>,
+    /// Where older posts begin, if there are any. See [`Threads::fetch_older`]
+    pub next: Option<String>,
+}
+
+/// Some posts of a profile
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Feed {
+    pub posts: Vec<Subpost>,
+    /// Where older posts begin, if there are any
+    pub next: Option<String>,
 }
 
 /// User embedded within object

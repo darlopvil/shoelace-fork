@@ -55,6 +55,18 @@
 	color: #888;
 }
 
+/* Leads to more posts, and says whose they are */
+.user-older {
+	margin: 20pt 16pt;
+	text-align: center;
+}
+
+h1.user-older {
+	font-size: 18pt;
+	line-height: 1.25em;
+	overflow-wrap: anywhere;
+}
+
 /* User feed button */
 .user-feed-link {
 	display: flex;

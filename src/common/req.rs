@@ -3,17 +3,22 @@ use crate::{
     proxy, Error, ShoelaceData,
 };
 use actix_web::web::Data;
-use spools::{is_shortcode, is_username, Media, Post, Quote, SpoolsError, Subpost, Types, User};
+use spools::{
+    is_cursor, is_shortcode, is_username, Feed, Media, Post, Quote, SpoolsError, Subpost, Types,
+    User,
+};
 use std::sync::Arc;
 
 // Requests that Threads gets for each profile and post
 const USER_COST: u32 = 2;
 const POST_COST: u32 = 1;
+const OLDER_COST: u32 = 1;
 
 lazy_static! {
     // Shared by pages, the API and feeds
     static ref USERS: Cache<User> = Cache::new();
     static ref POSTS: Cache<Post> = Cache::new();
+    static ref OLDER: Cache<Feed> = Cache::new();
 }
 
 // Makes the attachments of a post go through this instance
@@ -73,6 +78,39 @@ pub(crate) async fn user(
     }
 
     resp.pfp = proxy::link(&resp.pfp, &store);
+    proxy_posts(&mut resp.posts, &store);
+
+    Ok(resp)
+}
+
+// Fetches the posts of a user that begin at a cursor, and proxies their media
+#[tracing::instrument(err(Display), skip_all, fields(error))]
+pub(crate) async fn older(
+    user: String,
+    cursor: String,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<Feed, Error> {
+    if !is_username(&user) || !is_cursor(&cursor) {
+        return Err(Error::NotFound);
+    }
+
+    // Its profile has to be opened again if it was too long ago
+    let cost = if store.threads.is_open(&user) {
+        OLDER_COST
+    } else {
+        USER_COST
+    };
+    let fetched = OLDER
+        .get(
+            &format!("{} {cursor}", user.to_lowercase()),
+            store.max_age,
+            || store.queries.spend(client, cost),
+            || store.threads.fetch_older(&user, &cursor),
+        )
+        .await?;
+    let mut resp = Feed::clone(&fetched);
+
     proxy_posts(&mut resp.posts, &store);
 
     Ok(resp)

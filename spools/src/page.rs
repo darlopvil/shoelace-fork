@@ -1,6 +1,7 @@
 //! Pages of Threads. They carry the data they show, which is what the queries of the page would get.
 
 use serde_json::{Map, Value};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// What a page needs to send more queries
 #[derive(Debug, Default)]
@@ -12,6 +13,8 @@ pub(crate) struct Tokens {
     hsi: String,
     revision: String,
     spin: [String; 3],
+    /// Requests that the page has sent
+    sent: AtomicU32,
 }
 
 impl Tokens {
@@ -37,6 +40,8 @@ impl Tokens {
                 text("\"__spin_b\":\""),
                 number("\"__spin_t\":"),
             ],
+            // Those of Firefox before someone scrolls down
+            sent: AtomicU32::new(15),
         }
     }
 
@@ -60,12 +65,13 @@ impl Tokens {
         // A checksum of the token
         let jazoest = format!("2{}", self.lsd.bytes().map(u32::from).sum::<u32>());
         let [spin_r, spin_b, spin_t] = &self.spin;
+        let number = base36(self.sent.fetch_add(1, Ordering::Relaxed));
 
         [
             ("av", "0"),
             ("__user", "0"),
             ("__a", "1"),
-            ("__req", "f"),
+            ("__req", &number),
             ("__hs", &self.haste_session),
             ("dpr", "1"),
             ("__ccg", "EXCELLENT"),
@@ -86,6 +92,17 @@ impl Tokens {
         ]
         .map(|(name, value)| (name, value.to_string()))
         .to_vec()
+    }
+}
+
+fn base36(mut number: u32) -> String {
+    let mut digits = vec![];
+    loop {
+        digits.extend(char::from_digit(number % 36, 36));
+        number /= 36;
+        if number == 0 {
+            return digits.iter().rev().collect();
+        }
     }
 }
 
@@ -262,6 +279,7 @@ pub(crate) mod tests {
             ("jazoest", "2294"),
             ("__hs", "h.1"),
             ("__hsi", "99"),
+            ("__req", "f"),
             ("__rev", "12"),
             ("__spin_r", "13"),
             ("__spin_b", "trunk"),
@@ -271,6 +289,12 @@ pub(crate) mod tests {
             assert_eq!(field(name), value, "{name}");
         }
         assert_eq!(field("__s").len(), 20);
+
+        // The page counts what it sends
+        let next = tokens.form("name", String::from("{}"), "5");
+        assert!(next.contains(&("__req", String::from("g"))));
+        assert_eq!([0, 35, 36, 71].map(base36), ["0", "z", "10", "1z"]);
+
         assert_eq!(
             tokens.headers()[3],
             ("X-FB-Entry-Nonce", String::from("AbCd1234"))

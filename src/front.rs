@@ -9,7 +9,7 @@ use actix_web::{
     HttpResponse, Responder,
 };
 use serde::{Deserialize, Serialize};
-use spools::{is_shortcode, is_username, Post, User};
+use spools::{is_shortcode, is_username, Feed, Post, User};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use tera::Context;
 
@@ -20,6 +20,7 @@ const ORIGINAL: &str = "https://www.threads.com";
 enum ResponseTypes {
     Post(Post),
     User(User),
+    Older(Feed),
 }
 
 // For user template
@@ -38,6 +39,12 @@ struct Response {
 struct Find {
     #[serde(default)]
     value: String,
+}
+
+// Where the posts of a profile begin. Without it, they are the newest ones
+#[derive(Debug, Deserialize)]
+pub(crate) struct Older {
+    pub(crate) after: Option<String>,
 }
 
 // Logs current time, in order to determine request times
@@ -65,6 +72,7 @@ async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
 #[get("/@{user}")]
 async fn user(
     user: web::Path<String>,
+    older: web::Query<Older>,
     client: Client,
     store: Data<ShoelaceData>,
 ) -> Result<HttpResponse, ErrorPage> {
@@ -72,12 +80,24 @@ async fn user(
     let start_time = time_log()?;
 
     // Process user request
-    let req = req::user(user.clone(), client, store.to_owned())
-        .await
-        .map_err(|error| {
-            let original = is_username(&user).then(|| format!("{ORIGINAL}/@{user}"));
-            ErrorPage::new(error, original)
-        })?;
+    let (template, response) = match older.into_inner().after {
+        Some(cursor) => (
+            "older.html",
+            req::older(user.clone(), cursor, client, store.to_owned())
+                .await
+                .map(ResponseTypes::Older),
+        ),
+        None => (
+            "user.html",
+            req::user(user.clone(), client, store.to_owned())
+                .await
+                .map(ResponseTypes::User),
+        ),
+    };
+    let response = response.map_err(|error| {
+        let original = is_username(&user).then(|| format!("{ORIGINAL}/@{user}"));
+        ErrorPage::new(error, original)
+    })?;
 
     // Get request time
     let end_time = time_log()?;
@@ -86,7 +106,7 @@ async fn user(
     // Define response values
     let data = Response {
         request: user.into_inner(),
-        response: ResponseTypes::User(req),
+        response,
         time: response_time,
         rev: store.rev.clone(),
         base_url: store.base_url.clone(),
@@ -94,7 +114,7 @@ async fn user(
     };
 
     // Render template from those values
-    let resp = TEMPLATES.render("user.html", &Context::from_serialize(data)?)?;
+    let resp = TEMPLATES.render(template, &Context::from_serialize(data)?)?;
 
     Ok(HttpResponse::Ok()
         .insert_header(ContentType::html())

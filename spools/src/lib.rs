@@ -29,8 +29,8 @@ pub use browser::Answer;
 pub use error::{SpoolsError, Types};
 pub use media::{Media, MediaKind};
 pub use post::{Post, Quote, Subpost};
-pub use threads::{is_shortcode, is_username, Options, Threads};
-pub use user::{Author, User};
+pub use threads::{is_cursor, is_shortcode, is_username, Options, Threads};
+pub use user::{Author, Feed, User};
 
 #[cfg(test)]
 mod test;

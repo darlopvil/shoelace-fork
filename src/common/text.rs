@@ -336,12 +336,16 @@ mod tests {
         post["replies"] = json!([post.clone()]);
         let user = json!({
             "id": 1, "name": hostile, "pfp": hostile, "verified": false, "bio": hostile,
-            "followers": 1, "posts": [post],
+            "followers": 1, "posts": [post], "next": hostile,
             "links": ["javascript:alert(1)", "https://example.org/", hostile],
         });
 
         for (template, response) in [
             ("user.html", json!({ "User": user })),
+            (
+                "older.html",
+                json!({ "Older": { "posts": [post], "next": hostile } }),
+            ),
             ("post.html", json!({ "Post": post })),
         ] {
             let context = tera::Context::from_value(json!({

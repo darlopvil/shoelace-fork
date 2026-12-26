@@ -69,6 +69,7 @@
 			<hr>
 			{{ macro::subpost(post=post) }}
 		{%- endfor -%}
+		{{ macro::older(user=request, next=response.User.next) }}
 	{%- else -%}
 		<hr>
 		<p class="user-empty">{% if response.User.private %}This account is private{% else %}There are no posts yet{% endif %}</p>

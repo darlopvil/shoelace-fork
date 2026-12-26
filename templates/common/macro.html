@@ -122,6 +122,14 @@
 	</div>
 {% endmacro subpost %}
 
+{# Links to the posts that come next #}
+{% macro older(user, next) %}
+	{%- if next -%}
+		<hr>
+		<p class="user-older"><a href="/@{{user}}?after={{ next | urlencode_strict }}" rel="next nofollow">Older posts</a></p>
+	{%- endif -%}
+{% endmacro older %}
+
 {# Append media to post #}
 {% macro media(media, subpost) %}
 	{%- set count = media | length -%}

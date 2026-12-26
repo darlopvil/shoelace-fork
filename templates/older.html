@@ -1,0 +1,24 @@
+{% extends "common/base.html" %}
+{% import "common/macro.html" as macro %}
+
+{% block title %}Older posts by @{{request}}{% endblock title %}
+
+{% block head %}
+	<link rel="stylesheet" href="/static/css/user.css">
+	<link rel="stylesheet" href="/static/css/post.css">
+	<link rel="stylesheet" href="/static/css/subpost.css">
+{% endblock head %}
+
+{% block body %}
+	<h1 class="user-older">Older posts by <a href="/@{{request}}">@{{request}}</a></h1>
+
+	{%- for post in response.Older.posts -%}
+		<hr>
+		{{ macro::subpost(post=post) }}
+	{%- else -%}
+		<hr>
+		<p class="user-empty">There are no more posts</p>
+	{%- endfor -%}
+
+	{{ macro::older(user=request, next=response.Older.next) }}
+{% endblock body %}
