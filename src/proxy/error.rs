@@ -8,11 +8,11 @@ use thiserror::Error;
 /// Defines proxy errors
 #[derive(Error, Debug)]
 pub(crate) enum Error {
-    #[error("Proxy is unavailable")]
+    #[error("This instance doesn't serve pictures or videos")]
     NoProxy,
-    #[error("Couldn't find object")]
+    #[error("This file doesn't exist")]
     ObjectNotFound,
-    #[error("Endpoint error: {0}")]
+    #[error("Couldn't get the file from Threads: {0}")]
     Endpoint(#[from] reqwest::Error),
     #[error("Not an image or a video")]
     NotMedia,
@@ -37,7 +37,7 @@ impl ResponseError for Error {
 
     fn status_code(&self) -> StatusCode {
         match self {
-            Self::ObjectNotFound => StatusCode::NOT_FOUND,
+            Self::ObjectNotFound | Self::NoProxy => StatusCode::NOT_FOUND,
             Self::NotMedia | Self::TooLarge => StatusCode::BAD_GATEWAY,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
@@ -52,7 +52,6 @@ impl ResponseError for Error {
                     StatusCode::BAD_GATEWAY
                 }
             }
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }

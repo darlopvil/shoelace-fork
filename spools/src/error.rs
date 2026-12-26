@@ -1,25 +1,26 @@
 use core::fmt;
 use serde_json::Value;
 use thiserror::Error;
+use tracing::warn;
 
 /// Error type for spools
 #[derive(Error, Debug)]
 pub enum SpoolsError {
-    #[error("{0} not found")]
+    #[error("This {0} doesn't exist, or it's not on Threads anymore")]
     NotFound(Types),
-    #[error("endpoint returned invalid response")]
+    #[error("Threads sent an answer that couldn't be understood")]
     InvalidResponse,
-    #[error("endpoint returned the following errors: {0}")]
+    #[error("Threads refused to answer: {0}")]
     ResponseError(String),
-    #[error("unable to fetch request: {0}")]
+    #[error("Couldn't connect to Threads")]
     RequestError(reqwest::Error),
     #[error("Threads took too long to answer")]
     Timeout,
     #[error("Threads is limiting the requests of this instance. Try again in a few minutes")]
     RateLimited,
-    #[error("couldn't build client")]
+    #[error("Couldn't build the client for Threads")]
     ClientError,
-    #[error("the \"{0}\" option for Threads isn't valid")]
+    #[error("The \"{0}\" option for Threads isn't valid")]
     InvalidOption(&'static str),
 }
 
@@ -48,7 +49,9 @@ impl SpoolsError {
         if error.is_timeout() {
             SpoolsError::Timeout
         } else {
-            SpoolsError::RequestError(error.without_url())
+            let error = error.without_url();
+            warn!("Couldn't connect to Threads: {error:?}");
+            SpoolsError::RequestError(error)
         }
     }
 

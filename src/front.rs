@@ -1,4 +1,7 @@
-use crate::{common::limit::Client, req, Error, ShoelaceData, TEMPLATES};
+use crate::{
+    common::{error::ErrorPage, limit::Client},
+    req, ShoelaceData, TEMPLATES,
+};
 use actix_web::{
     get,
     http::header::ContentType,
@@ -6,9 +9,12 @@ use actix_web::{
     HttpResponse, Responder,
 };
 use serde::{Deserialize, Serialize};
-use spools::{Post, User};
+use spools::{is_shortcode, is_username, Post, User};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use tera::Context;
+
+// Where visitors can find the original pages
+const ORIGINAL: &str = "https://www.threads.com";
 
 #[derive(Debug, Deserialize, Serialize)]
 enum ResponseTypes {
@@ -43,7 +49,7 @@ fn time_log() -> Result<u128, SystemTimeError> {
 
 // Landing page
 #[get("/")]
-async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, Error> {
+async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
     let mut context = Context::new();
     context.insert("rev", &store.rev);
     context.insert("base_url", &store.base_url);
@@ -60,12 +66,17 @@ async fn user(
     user: web::Path<String>,
     client: Client,
     store: Data<ShoelaceData>,
-) -> Result<HttpResponse, Error> {
+) -> Result<HttpResponse, ErrorPage> {
     // Get current timestamp before request
     let start_time = time_log()?;
 
     // Process user request
-    let req = req::user(user.clone(), client, store.to_owned()).await?;
+    let req = req::user(user.clone(), client, store.to_owned())
+        .await
+        .map_err(|error| {
+            let original = is_username(&user).then(|| format!("{ORIGINAL}/@{user}"));
+            ErrorPage::new(error, original)
+        })?;
 
     // Get request time
     let end_time = time_log()?;
@@ -95,12 +106,17 @@ async fn post(
     post: web::Path<String>,
     client: Client,
     store: Data<ShoelaceData>,
-) -> Result<HttpResponse, Error> {
+) -> Result<HttpResponse, ErrorPage> {
     // Get current timestamp before request
     let start_time = time_log()?;
 
     // Process post request
-    let req = req::post(post.clone(), client, store.to_owned()).await?;
+    let req = req::post(post.clone(), client, store.to_owned())
+        .await
+        .map_err(|error| {
+            let original = is_shortcode(&post).then(|| format!("{ORIGINAL}/t/{post}"));
+            ErrorPage::new(error, original)
+        })?;
 
     // Get request time
     let end_time = time_log()?;

@@ -232,16 +232,21 @@ impl Threads {
             }
         };
 
-        // Executes a request to get the user's posts
-        let resp = self.query(Query::Posts, &user.id).await?;
-        let edges = resp
-            .pointer("/data/mediaData/edges")
-            .unwrap_or(&Value::Null);
+        // Executes a request to get the user's posts, which only its followers can see if it's private
+        let private = user.is_private();
+        let posts = if private {
+            vec![]
+        } else {
+            let resp = self.query(Query::Posts, &user.id).await?;
+            let edges = &resp["data"]["mediaData"]["edges"];
 
-        // Otherwise the profile would look like it has no posts
-        if edges.is_null() && resp["errors"].is_array() {
-            return Err(SpoolsError::deserialize_error(&resp));
-        }
+            // Otherwise the profile would look like it has no posts
+            if edges.is_null() && resp["errors"].is_array() {
+                return Err(SpoolsError::deserialize_error(&resp));
+            }
+
+            raw::posts(edges)
+        };
 
         Ok(User {
             id: user.id.parse().map_err(|_| SpoolsError::InvalidResponse)?,
@@ -250,8 +255,9 @@ impl Threads {
             bio: user.biography,
             links,
             verified: user.is_verified,
+            private,
             followers: user.follower_count,
-            posts: raw::posts(edges).into_iter().map(|post| post.0).collect(),
+            posts: posts.into_iter().map(|post| post.0).collect(),
         })
     }
 

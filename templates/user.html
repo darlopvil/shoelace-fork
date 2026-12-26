@@ -69,6 +69,9 @@
 			<hr>
 			{{ macro::subpost(post=post) }}
 		{%- endfor -%}
+	{%- else -%}
+		<hr>
+		<p class="user-empty">{% if response.User.private %}This account is private{% else %}There are no posts yet{% endif %}</p>
 	{%- endif -%}
 
 {% endblock body %}

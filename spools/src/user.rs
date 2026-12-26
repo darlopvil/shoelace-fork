@@ -8,6 +8,8 @@ pub struct User {
     pub name: String,
     pub pfp: String,
     pub verified: bool,
+    /// Its posts can only be seen by its followers
+    pub private: bool,
     pub bio: String,
     pub followers: u64,
     pub links: Vec<String>,

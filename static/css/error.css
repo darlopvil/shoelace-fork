@@ -22,5 +22,9 @@
 	text-align: center;
 	margin: 0.25em 0;
 	font-size: 14pt;
-	user-select: none;
+}
+
+/* Link to the page on Threads */
+.error-original {
+	margin: 0 0 1em 0;
 }

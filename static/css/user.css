@@ -49,6 +49,12 @@
 	max-width: 1.25em;
 }
 
+/* Shown when there are no posts */
+.user-empty {
+	margin: 28pt;
+	color: #888;
+}
+
 /* User feed button */
 .user-feed-link {
 	display: flex;

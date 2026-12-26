@@ -253,6 +253,11 @@ pub(crate) struct RawUser {
     #[serde(default, deserialize_with = "lenient")]
     pub(crate) is_verified: bool,
     #[serde(default, deserialize_with = "lenient")]
+    text_post_app_is_private: Option<bool>,
+    // For Instagram, which can be different
+    #[serde(default, deserialize_with = "lenient")]
+    is_private: bool,
+    #[serde(default, deserialize_with = "lenient")]
     pub(crate) follower_count: u64,
     #[serde(default, deserialize_with = "lenient")]
     profile_pic_url: String,
@@ -261,6 +266,10 @@ pub(crate) struct RawUser {
 }
 
 impl RawUser {
+    pub(crate) fn is_private(&self) -> bool {
+        self.text_post_app_is_private.unwrap_or(self.is_private)
+    }
+
     /// The profile picture with the highest quality, which is the last one
     pub(crate) fn pfp(&mut self) -> String {
         let versions = std::mem::take(&mut self.hd_profile_pic_versions);
@@ -431,6 +440,17 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(user.pfp(), "small");
+
+        for (threads, instagram, expected) in [
+            (None, false, false),
+            (None, true, true),
+            (Some(false), true, false),
+            (Some(true), false, true),
+        ] {
+            user.text_post_app_is_private = threads;
+            user.is_private = instagram;
+            assert_eq!(user.is_private(), expected);
+        }
 
         user.hd_profile_pic_versions = vec![json!({ "url": "a" }), json!({ "url": "b" })];
         assert_eq!(user.pfp(), "b");

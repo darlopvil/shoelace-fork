@@ -16,7 +16,7 @@ async fn user(
 
     match resp {
         Ok(body) => Ok(web::Json(body)),
-        Err(error) => Err(error.into_plaintext()),
+        Err(error) => Err(error.into_json()),
     }
 }
 
@@ -31,6 +31,6 @@ async fn post(
 
     match resp {
         Ok(body) => Ok(web::Json(body)),
-        Err(error) => Err(error.into_plaintext()),
+        Err(error) => Err(error.into_json()),
     }
 }
