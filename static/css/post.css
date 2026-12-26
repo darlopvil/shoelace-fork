@@ -88,6 +88,41 @@
 	border-radius: 12pt;
 }
 
+/* Page linked by a post */
+.post-card {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	max-width: 600px;
+	box-sizing: border-box;
+	margin-top: 8pt;
+	overflow: hidden;
+	border: 1px solid #8886;
+	border-radius: 12pt;
+}
+
+.post-card-image {
+	flex: none;
+	align-self: stretch;
+	width: 96px;
+	aspect-ratio: 1;
+	object-fit: cover;
+}
+
+.post-card-text {
+	display: flex;
+	flex-direction: column;
+	gap: 4pt;
+	min-width: 0;
+	padding: 8pt 10pt;
+	overflow-wrap: anywhere;
+}
+
+.post-card-site {
+	color: #888;
+	font-size: 0.9em;
+}
+
 /* Replies that can't be shown */
 .post-more {
 	width: 90%;
@@ -101,6 +136,8 @@
 	display: flex;
 	align-items: center;
 	justify-items: center;
+	flex-wrap: wrap;
+	row-gap: 14pt;
 	line-height: 0;
 	margin-top: 12pt;
 }
@@ -113,8 +150,9 @@
 	user-select: none;
 }
 
-/* Like count */
-.post-like-count {
+/* Like count, and the others */
+.post-like-count,
+.post-count {
 	margin: 0 6pt 0 0;
 }
 

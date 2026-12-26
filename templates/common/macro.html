@@ -55,7 +55,8 @@
 		{%- if clickable and post.code -%}
 			<a class="post-clickable-time" href="/t/{{post.code}}">
 		{%- endif -%}
-		{{ post.date | date }}
+		{# What comes from another post has no date #}
+		{% if post.date %}{{ post.date | date }}{% else %}Open post{% endif %}
 		{% if clickable and post.code %}
 			</a>
 		{% endif %}
@@ -74,9 +75,12 @@
 		{%- if post.media | length > 0 -%}
 			{{ self::media(media=post.media, subpost=clickable) }}
 		{%- endif -%}
+		{%- if post.card -%}
+			{{ self::card(card=post.card) }}
+		{%- endif -%}
 		{%- if post.quote -%}
 			{{ self::quote(quote=post.quote) }}
-		{%- elif not post.body and post.media | length == 0 -%}
+		{%- elif not post.body and not post.card and post.media | length == 0 -%}
 			<p class="post-body post-empty">Threads didn't say what's in this post
 			{%- if post.code -%}
 				. <a href="https://www.threads.com/@{{post.author.username}}/post/{{post.code}}" rel="noreferrer">Open it there</a>
@@ -86,9 +90,35 @@
 		<div class="post-footer">
 			<img class="post-heart" src="/static/img/heart.svg" title="Likes" alt="Likes:">
 			<p class="post-like-count post-faint">{{ self::suffix(num=post.likes) }}</p>
+			{{ self::count(num=post.reply_count, one="reply", many="replies") }}
+			{{ self::count(num=post.reposts, one="repost", many="reposts") }}
+			{{ self::count(num=post.quotes, one="quote", many="quotes") }}
+			{{ self::count(num=post.shares, one="share", many="shares") }}
 		</div>
 	</div>
 {% endmacro post %}
+
+{# Counter of a post, unless it's zero #}
+{% macro count(num, one, many) %}
+	{%- if num -%}
+		<p class="post-count post-faint">{{ self::suffix(num=num) }} {% if num == 1 %}{{ one }}{% else %}{{ many }}{% endif %}</p>
+	{%- endif -%}
+{% endmacro count %}
+
+{# Page linked by a post #}
+{% macro card(card) %}
+	<a class="post-card" href="{{card.url}}">
+		{%- if card.image -%}
+			<img class="post-card-image" src="{{card.image}}" alt="">
+		{%- endif -%}
+		<span class="post-card-text">
+			<span class="post-card-title">{{card.title}}</span>
+			{%- if card.site != card.title -%}
+				<span class="post-card-site">{{card.site}}</span>
+			{%- endif -%}
+		</span>
+	</a>
+{% endmacro card %}
 
 {# Post quoted by another one #}
 {% macro quote(quote) %}
@@ -100,6 +130,9 @@
 			{%- endif -%}
 			{%- if quote.Post.media | length > 0 -%}
 				{{ self::media(media=quote.Post.media, subpost=true) }}
+			{%- endif -%}
+			{%- if quote.Post.card -%}
+				{{ self::card(card=quote.Post.card) }}
 			{%- endif -%}
 		{%- else -%}
 			<p class="post-faint">This post is not available</p>

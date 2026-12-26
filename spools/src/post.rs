@@ -1,5 +1,9 @@
 use crate::error::SpoolsError;
-use crate::{media::Media, user::Author, Threads};
+use crate::{
+    media::{Card, Media},
+    user::Author,
+    Threads,
+};
 use serde::{Deserialize, Serialize};
 
 /// Post contents, metadata, media and interactions
@@ -7,11 +11,21 @@ use serde::{Deserialize, Serialize};
 pub struct Post {
     pub id: String,
     pub author: Author,
+    /// Seconds since 1970. Zero when it isn't known
     pub date: u64,
     pub body: String,
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Card>,
     pub likes: u64,
+    #[serde(default)]
+    pub reposts: u64,
+    #[serde(default)]
+    pub quotes: u64,
+    /// Times that someone sent it to others
+    #[serde(default)]
+    pub shares: u64,
     /// How many replies it has, which can be more than the ones in `replies`
     #[serde(default)]
     pub reply_count: u64,
@@ -28,11 +42,21 @@ pub struct Post {
 pub struct Subpost {
     pub code: String,
     pub author: Author,
+    /// Seconds since 1970. Zero when it isn't known
     pub date: u64,
     pub body: String,
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Card>,
     pub likes: u64,
+    #[serde(default)]
+    pub reposts: u64,
+    #[serde(default)]
+    pub quotes: u64,
+    /// Times that someone sent it to others
+    #[serde(default)]
+    pub shares: u64,
     #[serde(default)]
     pub reply_count: u64,
     /// Rest of the conversation that follows a reply. Each post answers the one before

@@ -3,10 +3,11 @@
 //! a shape we don't know, is left empty.
 
 use crate::{
-    media::{Media, MediaKind},
+    media::{Card, Media, MediaKind},
     post::{Quote, Subpost},
     user::Author,
 };
+use reqwest::Url;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use serde_json::Value;
 use tracing::warn;
@@ -131,6 +132,79 @@ struct Caption {
 struct ShareInfo {
     #[serde(default, deserialize_with = "lenient")]
     quoted_post: Value,
+    // Someone else's picture or video, without quoting the rest of the post
+    #[serde(default, deserialize_with = "lenient")]
+    quoted_attachment_post: Value,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct LinkPreview {
+    #[serde(default, deserialize_with = "lenient")]
+    raw_url: String,
+    // It goes through a page of Threads that knows who opens it
+    #[serde(default, deserialize_with = "lenient")]
+    url: String,
+    #[serde(default, deserialize_with = "lenient")]
+    title: String,
+    #[serde(default, deserialize_with = "lenient")]
+    display_url: String,
+    #[serde(default, deserialize_with = "lenient")]
+    image_url: String,
+}
+
+impl LinkPreview {
+    fn into_card(self) -> Option<Card> {
+        let url = [&self.raw_url, &self.url].into_iter().find_map(|url| {
+            let url = Url::parse(url).ok()?;
+            let url = match url.host_str()? {
+                "l.threads.com" | "l.threads.net" | "l.instagram.com" => {
+                    let (_, url) = url.query_pairs().find(|(name, _)| name == "u")?;
+                    Url::parse(&url).ok()?
+                }
+                _ => url,
+            };
+            matches!(url.scheme(), "http" | "https").then_some(url)
+        })?;
+        let or = |text: String, other: &str| {
+            if text.trim().is_empty() {
+                other.to_string()
+            } else {
+                text
+            }
+        };
+        let site = or(self.display_url, url.host_str().unwrap_or_default());
+
+        Some(Card {
+            title: or(self.title, &site),
+            site,
+            image: self.image_url,
+            url: url.into(),
+        })
+    }
+}
+
+/// Post of Instagram attached to one of Threads
+#[derive(Debug, Deserialize)]
+struct Linked {
+    user: RawAuthor,
+    #[serde(default, deserialize_with = "lenient")]
+    permalink: String,
+    #[serde(default, deserialize_with = "lenient")]
+    carousel_media: Vec<Value>,
+    #[serde(flatten)]
+    media: RawMedia,
+}
+
+impl Linked {
+    fn card(&self) -> Option<Card> {
+        let preview = LinkPreview {
+            raw_url: self.permalink.clone(),
+            title: format!("@{} on Instagram", self.user.username),
+            display_url: String::from("instagram.com"),
+            ..LinkPreview::default()
+        };
+        preview.into_card()
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -138,7 +212,17 @@ struct PostInfo {
     #[serde(default, deserialize_with = "lenient")]
     direct_reply_count: u64,
     #[serde(default, deserialize_with = "lenient")]
+    repost_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    quote_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    reshare_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
     share_info: ShareInfo,
+    #[serde(default, deserialize_with = "lenient")]
+    link_preview_attachment: Option<LinkPreview>,
+    #[serde(default, deserialize_with = "lenient")]
+    linked_inline_media: Option<Linked>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,10 +245,17 @@ struct RawPost {
 
 /// Reads a post, along with the one it quotes
 fn with_quote(mut post: RawPost) -> Subpost {
-    let quoted = std::mem::take(&mut post.text_post_app_info.share_info.quoted_post);
+    let shared = std::mem::take(&mut post.text_post_app_info.share_info);
 
     let mut post = Subpost::from(post);
-    post.quote = quote(quoted);
+    post.quote = quote(shared.quoted_post).or_else(|| {
+        let mut attachment = shared.quoted_attachment_post;
+        // It comes without a date
+        if let Some(fields) = attachment.as_object_mut() {
+            fields.entry("taken_at").or_insert(Value::from(0));
+        }
+        quote(attachment)
+    });
 
     post
 }
@@ -181,15 +272,36 @@ fn quote(post: Value) -> Option<Quote> {
     })
 }
 
+/// Reads the attachments of a post, which come as a list only when there are many
+fn attachments(list: Vec<Value>, single: RawMedia) -> Vec<Media> {
+    let attached = if !list.is_empty() {
+        read_all("attachment", list)
+    } else if !single.is_empty() {
+        vec![single]
+    } else {
+        vec![]
+    };
+
+    attached
+        .into_iter()
+        .filter_map(RawMedia::into_media)
+        .collect()
+}
+
 impl From<RawPost> for Subpost {
     fn from(post: RawPost) -> Self {
-        let attached: Vec<RawMedia> = if !post.carousel_media.is_empty() {
-            read_all("attachment", post.carousel_media)
-        } else if !post.media.is_empty() {
-            vec![post.media]
-        } else {
-            vec![]
-        };
+        let info = post.text_post_app_info;
+        let mut media = attachments(post.carousel_media, post.media);
+        let mut card = info
+            .link_preview_attachment
+            .and_then(LinkPreview::into_card);
+
+        if let Some(linked) = info.linked_inline_media {
+            card = card.or_else(|| linked.card());
+            if media.is_empty() {
+                media = attachments(linked.carousel_media, linked.media);
+            }
+        }
 
         Subpost {
             code: post.code,
@@ -200,13 +312,14 @@ impl From<RawPost> for Subpost {
             },
             date: post.taken_at.into(),
             body: post.caption.text,
-            media: attached
-                .into_iter()
-                .filter_map(RawMedia::into_media)
-                .collect(),
+            media,
             quote: None,
+            card,
             likes: post.like_count,
-            reply_count: post.text_post_app_info.direct_reply_count,
+            reposts: info.repost_count,
+            quotes: info.quote_count,
+            shares: info.reshare_count,
+            reply_count: info.direct_reply_count,
             replies: vec![],
         }
     }
@@ -423,6 +536,74 @@ mod tests {
 
         let single = read(vec![item(json!({ "image_versions2": sizes }))]).remove(0);
         assert_eq!(single.media.len(), 1);
+    }
+
+    #[test]
+    fn reads_cards() {
+        let card = |preview: Value| {
+            let info = json!({ "link_preview_attachment": preview });
+            read(vec![item(json!({ "text_post_app_info": info }))])
+                .remove(0)
+                .card
+        };
+
+        let tracked = "https://l.threads.com/?u=https%3A%2F%2Fexample.org%2Fa%3Fb%3D1&e=AT0";
+        for (preview, url, title, site) in [
+            (
+                json!({ "raw_url": "https://example.org/a", "url": tracked, "title": "A",
+                        "display_url": "Example" }),
+                "https://example.org/a",
+                "A",
+                "Example",
+            ),
+            (
+                json!({ "raw_url": null, "url": tracked, "title": " ", "display_url": null }),
+                "https://example.org/a?b=1",
+                "example.org",
+                "example.org",
+            ),
+        ] {
+            let card = card(preview).unwrap();
+            assert_eq!((&*card.url, &*card.title, &*card.site), (url, title, site));
+        }
+
+        for odd in [
+            json!(null),
+            json!({}),
+            json!({ "raw_url": "javascript:alert(1)", "title": "A" }),
+            json!({ "url": "https://l.threads.com/?u=javascript%3Aalert(1)" }),
+            json!({ "url": "https://l.threads.com/" }),
+        ] {
+            assert_eq!(card(odd.clone()), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn reads_what_comes_from_elsewhere() {
+        let media = json!({ "candidates": [picture("photo", 600, 300)] });
+        let linked = json!({
+            "user": { "username": "eva" }, "code": "x", "image_versions2": media,
+            "permalink": "https://www.instagram.com/p/x/",
+        });
+        let info = json!({ "linked_inline_media": linked, "repost_count": 1, "quote_count": 2,
+                           "reshare_count": 3 });
+        let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+        assert_eq!(post.media[0].content, "photo");
+        assert_eq!((post.reposts, post.quotes, post.shares), (1, 2, 3));
+        let card = post.card.unwrap();
+        assert_eq!(card.title, "@eva on Instagram");
+        assert_eq!(card.url, "https://www.instagram.com/p/x/");
+
+        // Only the picture of another post
+        let mut other = item(json!({ "code": "other", "image_versions2": media }));
+        other["post"].as_object_mut().unwrap().remove("taken_at");
+        let info = json!({ "share_info": { "quoted_attachment_post": other["post"] } });
+        let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+        let Some(Quote::Post(quoted)) = post.quote else {
+            panic!("the other post is missing");
+        };
+        assert_eq!((&*quoted.code, quoted.date), ("other", 0));
+        assert_eq!(quoted.media.len(), 1);
     }
 
     #[test]

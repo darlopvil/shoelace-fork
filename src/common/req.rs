@@ -1,11 +1,12 @@
 use crate::{
-    common::{cache::Cache, limit::Client},
+    common::{address::from_url, cache::Cache, limit::Client},
     proxy, Error, ShoelaceData,
 };
 use actix_web::web::Data;
+use reqwest::Url;
 use spools::{
-    is_cursor, is_shortcode, is_username, Feed, Media, Post, Quote, SpoolsError, Subpost, Types,
-    User,
+    is_cursor, is_shortcode, is_username, Card, Feed, Media, Post, Quote, SpoolsError, Subpost,
+    Types, User,
 };
 use std::sync::Arc;
 
@@ -31,10 +32,23 @@ fn proxy_media(media: &mut Vec<Media>, data: &ShoelaceData) {
     media.retain(|file| !file.content.is_empty());
 }
 
+// Makes the picture of a linked page go through this instance, which also shows Threads itself
+fn proxy_card(card: &mut Option<Card>, data: &ShoelaceData) {
+    if let Some(card) = card {
+        card.image = proxy::link(&card.image, data);
+
+        let page = Url::parse(&card.url).ok().and_then(|url| from_url(&url));
+        if let Some(page) = page {
+            card.url = format!("{}{page}", data.base_url);
+        }
+    }
+}
+
 fn proxy_post(post: &mut Subpost, data: &ShoelaceData) {
     post.author.pfp = proxy::link(&post.author.pfp, data);
     proxy_media(&mut post.media, data);
     proxy_quote(&mut post.quote, data);
+    proxy_card(&mut post.card, data);
     proxy_posts(&mut post.replies, data);
 }
 
@@ -141,6 +155,7 @@ pub(crate) async fn post(
     resp.author.pfp = proxy::link(&resp.author.pfp, &store);
     proxy_media(&mut resp.media, &store);
     proxy_quote(&mut resp.quote, &store);
+    proxy_card(&mut resp.card, &store);
     proxy_posts(&mut resp.parents, &store);
     proxy_posts(&mut resp.replies, &store);
 

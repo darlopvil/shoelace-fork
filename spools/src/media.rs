@@ -19,3 +19,14 @@ pub struct Media {
     pub width: u32,
     pub height: u32,
 }
+
+/// Page that a post links to
+#[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Card {
+    pub url: String,
+    pub title: String,
+    /// Name of the site, such as "example.org"
+    pub site: String,
+    /// Picture of the page. Empty if it has none
+    pub image: String,
+}

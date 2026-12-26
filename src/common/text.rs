@@ -330,6 +330,8 @@ mod tests {
             "id": "1", "code": hostile, "author": author, "date": 1, "body": hostile,
             "media": media, "quote": null, "likes": 1, "parents": [], "replies": [],
             "reply_count": 5, "more_replies": true,
+            "reposts": 1, "quotes": 2, "shares": 0,
+            "card": { "url": hostile, "title": hostile, "site": hostile, "image": hostile },
         });
         post["quote"] = json!({ "Post": post.clone() });
         post["replies"] = json!([post.clone()]);
