@@ -1,10 +1,14 @@
-use crate::{proxy, Error, ShoelaceData};
+use crate::{common::cache::Cache, proxy, Error, ShoelaceData};
 use actix_web::web::Data;
 use spools::{Media, Post, Subpost, Threads, User};
 
 lazy_static! {
     // Every visit shares the same client, and with it its open connections
     static ref THREADS: Threads = Threads::new().expect("Couldn't build the Threads client");
+
+    // Shared by pages, the API and feeds
+    static ref USERS: Cache<User> = Cache::new();
+    static ref POSTS: Cache<Post> = Cache::new();
 }
 
 // Makes the attachments of a post go through this instance
@@ -28,7 +32,12 @@ fn proxy_posts(posts: &mut [Subpost], data: &ShoelaceData) {
 #[tracing::instrument(err(Display), skip(user, store), fields(error))]
 pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User, Error> {
     // Fetch user
-    let mut resp = THREADS.fetch_user(&user).await?;
+    let fetched = USERS
+        .get(&user.to_lowercase(), store.max_age, || {
+            THREADS.fetch_user(&user)
+        })
+        .await?;
+    let mut resp = User::clone(&fetched);
 
     // Every post should have the same profile picture
     for post in resp.posts.iter_mut() {
@@ -45,7 +54,10 @@ pub(crate) async fn user(user: String, store: Data<ShoelaceData>) -> Result<User
 #[tracing::instrument(err(Display), skip(post, store), fields(error))]
 pub(crate) async fn post(post: String, store: Data<ShoelaceData>) -> Result<Post, Error> {
     // Fetch post
-    let mut resp = THREADS.fetch_post(&post).await?;
+    let fetched = POSTS
+        .get(&post, store.max_age, || THREADS.fetch_post(&post))
+        .await?;
+    let mut resp = Post::clone(&fetched);
 
     resp.author.pfp = proxy::link(&resp.author.pfp, &store);
     proxy_media(&mut resp.media, &store);

@@ -28,6 +28,11 @@ rss=true
 # - none: Directly from Threads, which will know who they are. Not recommended.
 backend="internal"
 
+[cache]
+# Minutes to remember profiles and posts before asking Threads for them again. The fewer requests it
+# gets, the less likely it is to limit this instance. 0 disables it.
+minutes=10
+
 [logging]
 # Sets log level, for both stdout and logfiles. Valid levels are:
 # - error: Shows errors presented during runtime

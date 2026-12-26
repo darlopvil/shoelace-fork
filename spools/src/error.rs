@@ -16,6 +16,8 @@ pub enum SpoolsError {
     RequestError(reqwest::Error),
     #[error("Threads took too long to answer")]
     Timeout,
+    #[error("Threads is limiting the requests of this instance. Try again in a few minutes")]
+    RateLimited,
     #[error("couldn't build client")]
     ClientError,
 }
@@ -62,6 +64,10 @@ impl SpoolsError {
         let maybe_error = response.pointer("/errors");
 
         if let Some(Value::Array(error_array)) = maybe_error {
+            if error_array.iter().any(is_rate_limit) {
+                return SpoolsError::RateLimited;
+            }
+
             SpoolsError::ResponseError(error_array.iter().fold(String::new(), |mut out, err| {
                 let _ = write!(
                     out,
@@ -78,5 +84,38 @@ impl SpoolsError {
         } else {
             SpoolsError::InvalidResponse
         }
+    }
+}
+
+/// Whether Threads complains about the amount of requests
+fn is_rate_limit(error: &Value) -> bool {
+    let says = |key: &str| {
+        error[key]
+            .as_str()
+            .is_some_and(|text| text.to_lowercase().contains("rate limit"))
+    };
+
+    error["code"] == 1675004 || says("message") || says("summary")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn recognizes_rate_limits() {
+        for error in [
+            json!({"code": 1675004}),
+            json!({"message": "Rate limit exceeded"}),
+            json!({"summary": "Rate limit exceeded", "code": 1}),
+        ] {
+            let error = SpoolsError::deserialize_error(json!({"errors": [error]}));
+            assert!(matches!(error, SpoolsError::RateLimited));
+        }
+
+        let other = json!({"errors": [{"message": "a field failed", "code": 1675030}]});
+        let error = SpoolsError::deserialize_error(other);
+        assert!(matches!(error, SpoolsError::ResponseError(_)));
     }
 }

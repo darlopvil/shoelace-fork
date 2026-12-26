@@ -15,6 +15,7 @@ pub(crate) struct Settings {
     pub(crate) server: Server,
     pub(crate) endpoint: Endpoint,
     pub(crate) proxy: Proxy,
+    pub(crate) cache: Cache,
     pub(crate) logging: Logging,
 }
 
@@ -56,6 +57,12 @@ pub(crate) struct Proxy {
     pub(crate) backend: Backends,
 }
 
+// Cache settings
+#[derive(Debug, Deserialize)]
+pub(crate) struct Cache {
+    pub(crate) minutes: u32,
+}
+
 // Logging settings
 #[derive(Debug, Deserialize)]
 pub(crate) struct Logging {
@@ -92,6 +99,7 @@ impl Settings {
             .set_default("endpoint.api", true)?
             .set_default("endpoint.rss", true)?
             .set_default("proxy.backend", "internal")?
+            .set_default("cache.minutes", 10)?
             .set_default("logging.level", "info")?
             .set_default("logging.log_ips", false)?
             .set_default("logging.store", false)?

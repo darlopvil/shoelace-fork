@@ -26,6 +26,7 @@ use std::{
     io::{self, BufReader, ErrorKind},
     process::id,
     sync::Mutex,
+    time::Duration,
 };
 use tera::Tera;
 use tracing::{info, instrument, warn};
@@ -38,6 +39,7 @@ pub(crate) struct ShoelaceData {
     pub(crate) base_url: String,
     pub(crate) rev: String,
     pub(crate) rss: bool,
+    pub(crate) max_age: Duration,
 }
 
 // Bundle in folders on compile time
@@ -158,6 +160,8 @@ async fn main() -> std::io::Result<()> {
         rev,
         // RSS enabled (for displaying button in FE)
         rss: config.endpoint.rss,
+        // How long to remember profiles and posts
+        max_age: Duration::from_secs(u64::from(config.cache.minutes) * 60),
     });
 
     // Notify the admin about what base URL was stuff

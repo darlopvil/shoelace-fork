@@ -7,6 +7,7 @@ const TEST_APP_DATA: ShoelaceData = ShoelaceData {
     base_url: String::new(),
     rev: String::new(),
     rss: false,
+    max_age: std::time::Duration::ZERO,
 };
 
 // Tests user frontend
@@ -104,6 +105,7 @@ async fn proxy() {
                 base_url: "".to_string(),
                 rev: String::new(),
                 rss: false,
+                max_age: std::time::Duration::ZERO,
             })),
     )
     .await;

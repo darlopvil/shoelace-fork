@@ -94,6 +94,10 @@ impl Threads {
             .await
             .map_err(SpoolsError::from_request)?;
 
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            return Err(SpoolsError::RateLimited);
+        }
+
         let deser = resp.json::<Value>().await.map_err(SpoolsError::from_body)?;
 
         Ok(deser)
@@ -132,6 +136,9 @@ impl Threads {
                 }
 
                 return Ok(id);
+            }
+            Err(err) if err.status() == Some(StatusCode::TOO_MANY_REQUESTS) => {
+                return Err(SpoolsError::RateLimited);
             }
             Err(err) => {
                 return Err(SpoolsError::ResponseError(
@@ -187,6 +194,11 @@ impl Threads {
         let edges = resp
             .pointer("/data/mediaData/edges")
             .unwrap_or(&Value::Null);
+
+        // Otherwise the profile would look like it has no posts
+        if edges.is_null() && resp["errors"].is_array() {
+            return Err(SpoolsError::deserialize_error(resp));
+        }
 
         Ok(User {
             id: user.id.parse().map_err(|_| SpoolsError::InvalidResponse)?,

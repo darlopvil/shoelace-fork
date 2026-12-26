@@ -319,6 +319,7 @@ mod tests {
             base_url: String::from("https://shoelace.example"),
             rev: String::new(),
             rss: false,
+            max_age: Duration::ZERO,
         };
 
         for url in [

@@ -23,7 +23,7 @@ mod raw;
 mod threads;
 mod user;
 
-pub use error::SpoolsError;
+pub use error::{SpoolsError, Types};
 pub use media::{Media, MediaKind};
 pub use post::{Post, Subpost};
 pub use threads::Threads;
