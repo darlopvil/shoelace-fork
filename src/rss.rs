@@ -23,23 +23,20 @@ const WAIT: &str = "60";
 
 const ATOM: &str = "http://www.w3.org/2005/Atom";
 
-// First line of a post, or what's in it if there's no text
+// Start of a post, or what's in it if there's no text
 fn title(post: &Subpost, name: &str) -> String {
-    let line = post
-        .body
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty());
+    // In a single line. The first one isn't enough, as it can be the same in many posts
+    let text = post.body.split_whitespace().collect::<Vec<_>>().join(" ");
 
-    let title = match line {
-        Some(line) if line.chars().count() > MAX_TITLE => {
-            let cut: String = line.chars().take(MAX_TITLE).collect();
+    let title = match text {
+        text if text.chars().count() > MAX_TITLE => {
+            let cut: String = text.chars().take(MAX_TITLE).collect();
             // Without half a word at the end, unless it's a really long one
             let words = cut.rsplit_once(char::is_whitespace);
             format!("{}…", words.map_or(cut.as_str(), |(words, _)| words))
         }
-        Some(line) => line.to_string(),
-        None => String::from(match (&post.poll, post.media.first(), &post.card) {
+        text if !text.is_empty() => text,
+        _ => String::from(match (&post.poll, post.media.first(), &post.card) {
             (Some(_), _, _) => "Poll",
             (_, Some(media), _) if matches!(media.kind, MediaKind::Video) => "Video",
             (_, Some(_), _) => "Picture",
@@ -270,7 +267,7 @@ mod tests {
         assert_eq!(itself.attrs["href"], format!("{BASE}/rss/ana"));
 
         let item = &feed.items()[0];
-        assert_eq!(item.title(), Some("One & <two>"));
+        assert_eq!(item.title(), Some("One & <two> three"));
         assert_eq!(item.link(), Some(&*format!("{BASE}/t/abc")));
         assert_eq!(
             item.guid().unwrap().value(),
@@ -302,7 +299,10 @@ mod tests {
                              "width": 0, "height": 0 }]);
         let eva = json!({ "username": "eva", "pfp": "", "verified": false });
         for (changes, expected) in [
-            (json!({ "body": "\n  Hi \nthere" }), String::from("Hi")),
+            (
+                json!({ "body": "\n  Hi \nthere" }),
+                String::from("Hi there"),
+            ),
             (
                 json!({ "body": long }),
                 format!("{}…", ["word"; 20].join(" ")),
