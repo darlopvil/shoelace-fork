@@ -35,7 +35,7 @@ pub(crate) enum Error {
     NotFound,
     #[error("You have opened too many new pages. Try again in {0} seconds")]
     TooManyRequests(u64),
-    #[error("That's not a username, or a link to a profile or a post on Threads")]
+    #[error("Write a username, a link to Threads, or up to 100 characters to look for")]
     BadSearch,
 }
 

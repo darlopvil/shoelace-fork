@@ -5,6 +5,7 @@ use crate::{
     page::{Page, Tokens},
     post::{Post, Subpost},
     raw::{self, RawUser},
+    search::{is_query, search_path, SearchKind},
     user::{Feed, Tab, User},
 };
 use reqwest::Url;
@@ -298,6 +299,29 @@ impl Threads {
             .ok_or_else(|| SpoolsError::deserialize_error(&response))
     }
 
+    /// Look for posts. Threads only gives the first results without an account
+    pub async fn search(&self, query: &str, kind: SearchKind) -> Result<Feed, SpoolsError> {
+        if !is_query(query) {
+            return Ok(Feed::default());
+        }
+
+        let visit = self.browser.visit(&search_path(query, kind)).await?;
+        let Visit::Page(_, html) = visit else {
+            return Err(unknown("search"));
+        };
+
+        let page = Page::read(&html);
+        let mut found = match page.find("/searchResults").and_then(feed) {
+            Some(found) => found,
+            // It looked for it, but there was nothing
+            None if page.variables("SearchResultsWWW").is_some() => Feed::default(),
+            None => return Err(unknown("search results")),
+        };
+        without_repeated(&mut found.posts);
+
+        Ok(found)
+    }
+
     /// Fetch post information
     pub async fn fetch_post(&self, code: &str) -> Result<Post, SpoolsError> {
         let id = post_id(code).ok_or(SpoolsError::NotFound(Types::Post))?;
@@ -397,6 +421,7 @@ fn read_post(page: &Page, id: u64, code: &str) -> Result<Post, SpoolsError> {
         body: post.body,
         media: post.media,
         quote: post.quote,
+        topic: post.topic,
         card: post.card,
         poll: post.poll,
         likes: post.likes,
@@ -672,6 +697,12 @@ mod tests {
             assert_eq!(list(info).next, None);
         }
         assert!(feed(&json!({ "edges": null })).is_none());
+
+        // Searches wrap each thread
+        let results = json!([{ "node": { "thread": { "thread_items": [
+            { "post": node("a1")["node"] }
+        ]}}}]);
+        assert_eq!(feed(&json!({ "edges": results })).unwrap().posts.len(), 1);
 
         for (cursor, valid) in [
             ("a_1|2:3==", true),

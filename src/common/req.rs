@@ -5,8 +5,8 @@ use crate::{
 use actix_web::web::Data;
 use reqwest::Url;
 use spools::{
-    is_cursor, is_shortcode, is_username, Card, Feed, Media, Post, Quote, SpoolsError, Subpost,
-    Tab, Types, User,
+    is_cursor, is_query, is_shortcode, is_username, Card, Feed, Media, Post, Quote, SearchKind,
+    SpoolsError, Subpost, Tab, Types, User,
 };
 use std::sync::Arc;
 
@@ -15,12 +15,14 @@ const USER_COST: u32 = 2;
 const POST_COST: u32 = 1;
 const OLDER_COST: u32 = 1;
 const TAB_COST: u32 = 1;
+const SEARCH_COST: u32 = 1;
 
 lazy_static! {
     // Shared by pages, the API and feeds
     static ref USERS: Cache<User> = Cache::new();
     static ref POSTS: Cache<Post> = Cache::new();
     static ref OLDER: Cache<Feed> = Cache::new();
+    static ref SEARCHES: Cache<Feed> = Cache::new();
 }
 
 // Makes the attachments of a post go through this instance
@@ -132,6 +134,33 @@ pub(crate) async fn older(
             store.max_age,
             || store.queries.spend(client, cost),
             || store.threads.fetch_older(&user, &cursor),
+        )
+        .await?;
+    let mut resp = Feed::clone(&fetched);
+
+    proxy_posts(&mut resp.posts, &store);
+
+    Ok(resp)
+}
+
+// Looks for posts, and proxies their media
+#[tracing::instrument(err(Display), skip_all, fields(error))]
+pub(crate) async fn search(
+    query: &str,
+    kind: SearchKind,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<Feed, Error> {
+    if !is_query(query) {
+        return Err(Error::BadSearch);
+    }
+
+    let fetched = SEARCHES
+        .get(
+            &format!("{kind:?} {}", query.trim().to_lowercase()),
+            store.max_age,
+            || store.queries.spend(client, SEARCH_COST),
+            || store.threads.search(query, kind),
         )
         .await?;
     let mut resp = Feed::clone(&fetched);

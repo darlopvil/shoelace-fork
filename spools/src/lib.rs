@@ -22,6 +22,7 @@ mod media;
 mod page;
 mod post;
 mod raw;
+mod search;
 mod threads;
 mod user;
 
@@ -29,6 +30,7 @@ pub use browser::Answer;
 pub use error::{SpoolsError, Types};
 pub use media::{Card, Media, MediaKind, Poll, PollOption};
 pub use post::{Post, Quote, Subpost};
+pub use search::{is_query, search_path, SearchKind};
 pub use threads::{is_cursor, is_shortcode, is_username, Options, Threads};
 pub use user::{Author, Feed, Tab, User};
 

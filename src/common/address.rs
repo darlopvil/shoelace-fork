@@ -1,5 +1,5 @@
 use reqwest::Url;
-use spools::{is_shortcode, is_username};
+use spools::{is_query, is_shortcode, is_username, search_path, SearchKind};
 
 // Finds the page of this instance that shows the same as a path of Threads
 pub(crate) fn from_path(path: &str) -> Option<String> {
@@ -31,8 +31,39 @@ pub(crate) fn from_url(url: &Url) -> Option<String> {
     let host = host.strip_prefix("www.").unwrap_or(host);
 
     matches!(host, "threads.com" | "threads.net")
-        .then(|| from_path(url.path()))
+        .then(|| from_page(url))
         .flatten()
+}
+
+// Same as from_path, but also with searches, which aren't in the path
+fn from_page(url: &Url) -> Option<String> {
+    if url.path().trim_end_matches('/') != "/search" {
+        return from_path(url.path());
+    }
+
+    let value = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let query = value("q").filter(|query| is_query(query))?;
+    let kind = match value("serp_type").as_deref() {
+        Some("tags") => SearchKind::Tags,
+        _ => SearchKind::Default,
+    };
+
+    Some(search_path(&query, kind))
+}
+
+// Finds the page that looks for some words, or for a hashtag
+pub(crate) fn to_search(text: &str) -> Option<String> {
+    let text = text.trim();
+
+    let (query, kind) = match text.strip_prefix('#') {
+        Some(tag) if !tag.contains(char::is_whitespace) => (tag, SearchKind::Tags),
+        _ => (text, SearchKind::Default),
+    };
+    is_query(query).then(|| search_path(query, kind))
 }
 
 // Finds the page for what someone writes in the search box: a username, a mention, or a link, either
@@ -59,7 +90,7 @@ pub(crate) fn from_search(text: &str, base_url: &str) -> Option<String> {
     let instance = Url::parse(base_url).ok()?;
 
     if url.host_str() == instance.host_str() {
-        from_path(url.path())
+        from_page(&url)
     } else {
         from_url(&url)
     }
@@ -109,6 +140,22 @@ mod tests {
     }
 
     #[test]
+    fn looks_for_words() {
+        for (text, expected) in [
+            (
+                " summer game ",
+                Some("/search?q=summer%20game&serp_type=default"),
+            ),
+            ("#music", Some("/search?q=music&serp_type=tags")),
+            ("#1 song", Some("/search?q=%231%20song&serp_type=default")),
+            ("#", None),
+            (" ", None),
+        ] {
+            assert_eq!(to_search(text).as_deref(), expected, "{text}");
+        }
+    }
+
+    #[test]
     fn understands_searches() {
         for (text, expected) in [
             ("", "/"),
@@ -124,6 +171,14 @@ mod tests {
                 POST,
             ),
             ("https://shoelace.example/t/DZaExc0ESvs", POST),
+            (
+                "https://www.threads.com/search?q=summer+game&serp_type=tags&x=1",
+                "/search?q=summer%20game&serp_type=tags",
+            ),
+            (
+                "https://www.threads.com/search/?q=%23a",
+                "/search?q=%23a&serp_type=default",
+            ),
         ] {
             let found = from_search(text, "https://shoelace.example");
             assert_eq!(found.as_deref(), Some(expected), "{text}");
@@ -139,6 +194,8 @@ mod tests {
             "https://threads.com@example.org/@zuck",
             "javascript://threads.com/@zuck",
             "https://www.threads.com/legal",
+            "https://www.threads.com/search",
+            "https://www.threads.com/search?q=",
         ] {
             let found = from_search(text, "https://shoelace.example");
             assert_eq!(found, None, "{text}");

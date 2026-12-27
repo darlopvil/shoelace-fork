@@ -16,6 +16,9 @@ pub struct Post {
     pub body: String,
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
+    /// Topic that the author chose, which works as a hashtag
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -49,6 +52,9 @@ pub struct Subpost {
     pub body: String,
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
+    /// Topic that the author chose, which works as a hashtag
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
     /// Who it answers to, unless it's its own author
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,

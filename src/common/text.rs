@@ -1,5 +1,6 @@
 use crate::common::address;
 use reqwest::Url;
+use spools::{is_query, search_path, SearchKind};
 use std::collections::HashMap;
 use tera::{Filter, Value};
 
@@ -47,6 +48,16 @@ fn username(text: &str) -> Option<&str> {
     let name = text[..end].trim_end_matches('.');
 
     (!name.is_empty() && name.len() <= MAX_USERNAME).then_some(name)
+}
+
+// Reads the hashtag at the start of the text. Those with only numbers are something else
+fn hashtag(text: &str) -> Option<&str> {
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && c != '_')
+        .unwrap_or(text.len());
+    let tag = &text[..end];
+
+    (tag.contains(char::is_alphabetic) && is_query(tag)).then_some(tag)
 }
 
 // Reads the URL at the start of the text, leaving out the punctuation that follows it
@@ -119,6 +130,14 @@ pub(crate) fn to_html(text: &str, base_url: &str) -> String {
                     link(&href, at, false, &mut out);
                     read = at.len();
                 }
+            }
+        } else if c == '#' && !after_word && !matches!(previous, Some('#' | '&' | '_' | '/')) {
+            if let Some(tag) = hashtag(&rest[1..]) {
+                let href = format!("{base_url}{}", search_path(tag, SearchKind::Tags));
+                let shown = &rest[..1 + tag.len()];
+
+                link(&href, shown, false, &mut out);
+                read = shown.len();
             }
         }
 
@@ -260,6 +279,26 @@ mod tests {
     }
 
     #[test]
+    fn links_hashtags() {
+        let to = |tag: &str, shown: &str| {
+            format!("<a href=\"/search?q={tag}&amp;serp_type=tags\">{shown}</a>")
+        };
+        for (text, expected) in [
+            ("#Music!", format!("{}!", to("Music", "#Music"))),
+            (
+                "(#a_1) #ñu",
+                format!("({}) {}", to("a_1", "#a_1"), to("%C3%B1u", "#ñu")),
+            ),
+            ("#2026, #, ##a, a#b", String::from("#2026, #, ##a, a#b")),
+            ("#️⃣", String::from("#️⃣")),
+        ] {
+            assert_eq!(to_html(text, ""), expected, "{text}");
+        }
+        assert!(to_html("#a", "https://shoelace.example")
+            .starts_with("<a href=\"https://shoelace.example/search?q=a"));
+    }
+
+    #[test]
     fn links_mentions() {
         let zuck = "<a href=\"/@zuck\">@zuck</a>";
         for (text, html) in [
@@ -342,7 +381,7 @@ mod tests {
             "reposts": 1, "quotes": 2, "shares": 0,
             "poll": { "options": [{ "text": hostile, "votes": 1 }], "votes": 1, "ends": 1 },
             "card": { "url": hostile, "title": hostile, "site": hostile, "image": hostile },
-            "reposted_by": hostile, "reply_to": hostile,
+            "reposted_by": hostile, "reply_to": hostile, "topic": hostile,
         });
         post["quote"] = json!({ "Post": post.clone() });
         post["replies"] = json!([post.clone()]);
@@ -355,6 +394,10 @@ mod tests {
 
         for (template, response) in [
             ("user.html", json!({ "User": user })),
+            (
+                "search.html",
+                json!({ "Search": { "posts": [post], "tags": true } }),
+            ),
             (
                 "older.html",
                 json!({ "Older": { "posts": [post], "next": hostile } }),

@@ -242,7 +242,8 @@ async fn main() -> std::io::Result<()> {
                 .service(front::profile_tab)
                 .service(front::post)
                 .service(front::home)
-                .service(front::find);
+                .service(front::find)
+                .service(front::search);
         }
 
         // API
@@ -251,7 +252,8 @@ async fn main() -> std::io::Result<()> {
                 web::scope("/api")
                     .service(api::post)
                     .service(api::user)
-                    .service(api::profile_tab),
+                    .service(api::profile_tab)
+                    .service(api::search),
             );
         }
 

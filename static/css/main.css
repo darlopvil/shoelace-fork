@@ -86,6 +86,7 @@ hr {
 	height: inherit;
 	max-height: 100%;
 	flex: 8;
+	min-width: 0;
 	border: none;
 	background: #333;
 	font-size: 12pt;
@@ -128,6 +129,11 @@ hr {
 	background-color: #4a4a4a;
 }
 
+
+/* Between "Go" and "Search" */
+.search-button + .search-button {
+	border-left: 1px solid #8886;
+}
 
 /* Adjustments for smaller screens */
 @media (max-width: 1152px) {

@@ -9,7 +9,9 @@ use actix_web::{
     HttpResponse, Responder,
 };
 use serde::{Deserialize, Serialize};
-use spools::{is_shortcode, is_username, Feed, Post, Tab, User};
+use spools::{
+    is_query, is_shortcode, is_username, search_path, Feed, Post, SearchKind, Subpost, Tab, User,
+};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use tera::Context;
 
@@ -21,6 +23,7 @@ enum ResponseTypes {
     Post(Box<Post>),
     User(User),
     Older(Feed),
+    Search { posts: Vec<Subpost>, tags: bool },
 }
 
 // For user template
@@ -40,6 +43,26 @@ struct Response {
 struct Find {
     #[serde(default)]
     value: String,
+    // The button that only looks for posts
+    search: Option<String>,
+}
+
+// Same names as in Threads
+#[derive(Debug, Deserialize)]
+pub(crate) struct Search {
+    #[serde(default)]
+    pub(crate) q: String,
+    #[serde(default)]
+    serp_type: String,
+}
+
+impl Search {
+    pub(crate) fn kind(&self) -> SearchKind {
+        match self.serp_type.as_str() {
+            "tags" => SearchKind::Tags,
+            _ => SearchKind::Default,
+        }
+    }
 }
 
 // Where the posts of a profile begin. Without it, they are the newest ones
@@ -63,6 +86,43 @@ async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
     context.insert("rev", &store.rev);
     context.insert("base_url", &store.base_url);
     let resp = TEMPLATES.render("home.html", &context)?;
+
+    Ok(HttpResponse::Ok()
+        .insert_header(ContentType::html())
+        .body(resp))
+}
+
+// Search frontend
+#[get("/search")]
+async fn search(
+    request: web::Query<Search>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<HttpResponse, ErrorPage> {
+    let start_time = time_log()?;
+    let kind = request.kind();
+
+    let found = req::search(&request.q, kind, client, store.to_owned())
+        .await
+        .map_err(|error| {
+            let original = is_query(&request.q)
+                .then(|| format!("{ORIGINAL}{}", search_path(&request.q, kind)));
+            ErrorPage::new(error, original)
+        })?;
+
+    let data = Response {
+        request: request.q.trim().to_string(),
+        tab: Tab::Threads,
+        response: ResponseTypes::Search {
+            posts: found.posts,
+            tags: kind == SearchKind::Tags,
+        },
+        time: time_log()? - start_time,
+        rev: store.rev.clone(),
+        base_url: store.base_url.clone(),
+        rss: store.rss,
+    };
+    let resp = TEMPLATES.render("search.html", &Context::from_serialize(data)?)?;
 
     Ok(HttpResponse::Ok()
         .insert_header(ContentType::html())
@@ -203,7 +263,17 @@ async fn find(
     request: web::Query<Find>,
     store: Data<ShoelaceData>,
 ) -> Result<impl Responder, ErrorPage> {
-    let path = address::from_search(&request.value, &store.base_url).ok_or(Error::BadSearch)?;
+    let text = request.value.trim();
+    let page = address::from_search(text, &store.base_url);
+    // A link always leads to its page, whatever the button
+    let words = request.search.is_some() && !text.is_empty() && !text.contains('/');
+
+    let path = match page {
+        Some(page) if !words => Some(page),
+        _ if text.starts_with(['@', '/']) || text.contains("://") => None,
+        _ => address::to_search(text),
+    }
+    .ok_or(Error::BadSearch)?;
 
     Ok(Redirect::to(path).temporary())
 }

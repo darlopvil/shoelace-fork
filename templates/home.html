@@ -19,8 +19,10 @@
 	<p id="home-subtitle">an alternative frontend for Threads</p>
 	{# Search bar #}
 	<form class="search-form" action="/find">
-		<input id="search-value" type="text" name="value" placeholder="Username or Threads link...">
+		<input id="search-value" type="text" name="value" placeholder="Username, link or words..." aria-label="Username, link or words">
 		<input class="search-button" type="submit" value="Go">
+		{# It looks for posts, even if there is a user with that name #}
+		<input class="search-button" type="submit" name="search" value="Search">
 	</form>
 </div>
 {% endblock body %}

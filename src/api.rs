@@ -1,4 +1,8 @@
-use crate::{common::limit::Client, front::Older, req, ShoelaceData};
+use crate::{
+    common::limit::Client,
+    front::{Older, Search},
+    req, ShoelaceData,
+};
 use actix_web::{
     get,
     web::{self, Data},
@@ -32,7 +36,6 @@ async fn user(
     }
 }
 
-// Post API endpoint
 // User API endpoint, for the other tabs
 #[get("/user/{user}/{tab:replies|media|reposts}")]
 async fn profile_tab(
@@ -48,6 +51,20 @@ async fn profile_tab(
         .map_err(|error| error.into_json())
 }
 
+// Search API endpoint
+#[get("/search")]
+async fn search(
+    request: web::Query<Search>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<impl Responder> {
+    req::search(&request.q, request.kind(), client, store)
+        .await
+        .map(web::Json)
+        .map_err(|error| error.into_json())
+}
+
+// Post API endpoint
 #[get("/post/{post}")]
 async fn post(
     path: web::Path<String>,

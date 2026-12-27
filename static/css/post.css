@@ -11,13 +11,25 @@
 .post-header {
 	display: flex;
 	align-items: center;
-	height: 20pt;
+	min-height: 20pt;
+	flex-wrap: wrap;
+	row-gap: 2pt;
+}
+
+.post-header > p {
+	margin: 0;
+}
+
+/* Topic of a post */
+.post-topic {
+	padding-left: 4pt;
+	overflow-wrap: anywhere;
 }
 
 /* Author's profile picture */
 .post-pfp {
 	border-radius: 100%;
-	height: inherit;
+	height: 20pt;
 	object-fit: cover;
 }
 

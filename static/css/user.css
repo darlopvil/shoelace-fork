@@ -55,6 +55,13 @@
 	color: #888;
 }
 
+/* Search box over its results */
+.user-search {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 4pt 16pt 16pt 16pt;
+}
+
 /* Lists of posts of a profile */
 .user-tabs {
 	display: flex;

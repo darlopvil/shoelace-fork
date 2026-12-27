@@ -1,0 +1,40 @@
+{% extends "common/base.html" %}
+{% import "common/macro.html" as macro %}
+
+{% block title %}{{request}} • Search{% endblock title %}
+
+{% block head %}
+	<link rel="stylesheet" href="/static/css/user.css">
+	<link rel="stylesheet" href="/static/css/post.css">
+	<link rel="stylesheet" href="/static/css/subpost.css">
+{% endblock head %}
+
+{% block body %}
+	<div class="user-search">
+		<form class="search-form" action="/search">
+			<input id="search-value" type="text" name="q" value="{{request}}" maxlength="100" placeholder="Words..." aria-label="Words">
+			{%- if response.Search.tags -%}
+				<input type="hidden" name="serp_type" value="tags">
+			{%- endif -%}
+			<input class="search-button" type="submit" value="Search">
+		</form>
+	</div>
+
+	<nav class="user-tabs">
+		<a href="/search?q={{ request | urlencode_strict }}&amp;serp_type=default"{% if not response.Search.tags %} aria-current="page"{% endif %}>Posts</a>
+		<a href="/search?q={{ request | urlencode_strict }}&amp;serp_type=tags"{% if response.Search.tags %} aria-current="page"{% endif %}>Topic</a>
+	</nav>
+
+	{%- for post in response.Search.posts -%}
+		<hr>
+		{{ macro::subpost(post=post, listed=true) }}
+	{%- else -%}
+		<hr>
+		<p class="user-empty">Threads found nothing</p>
+	{%- endfor -%}
+
+	{%- if response.Search.posts -%}
+		<hr>
+		<p class="user-older">Threads only shows the first results without an account</p>
+	{%- endif -%}
+{% endblock body %}

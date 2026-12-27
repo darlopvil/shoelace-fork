@@ -61,6 +61,10 @@
 			</a>
 		{% endif %}
 		</p>
+		{%- if post.topic -%}
+			<p class="base-inline-separator">•</p>
+			<a class="post-topic" href="/search?q={{ post.topic | urlencode_strict }}&amp;serp_type=tags" title="Topic">{{post.topic}}</a>
+		{%- endif -%}
 	</div>
 {% endmacro header %}
 

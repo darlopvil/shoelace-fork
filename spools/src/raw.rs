@@ -140,6 +140,12 @@ struct ShareInfo {
 }
 
 #[derive(Debug, Default, Deserialize)]
+struct Topic {
+    #[serde(default, deserialize_with = "lenient")]
+    display_name: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
 struct LinkPreview {
     #[serde(default, deserialize_with = "lenient")]
     raw_url: String,
@@ -221,6 +227,8 @@ struct PostInfo {
     reshare_count: u64,
     #[serde(default, deserialize_with = "lenient")]
     share_info: ShareInfo,
+    #[serde(default, deserialize_with = "lenient")]
+    tag_header: Topic,
     #[serde(default, deserialize_with = "lenient")]
     reply_to_author: Option<RawAuthor>,
     #[serde(default, deserialize_with = "lenient")]
@@ -405,6 +413,7 @@ impl From<RawPost> for Subpost {
             body: post.caption.text,
             media,
             quote: None,
+            topic: Some(info.tag_header.display_name).filter(|name| !name.trim().is_empty()),
             reply_to,
             reposted_by: None,
             card,
@@ -444,7 +453,11 @@ pub(crate) fn feed(edges: &Value) -> Vec<Subpost> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|edge| edge.pointer("/node/thread_items"))
+        .filter_map(|edge| {
+            // The results of a search are a bit deeper
+            edge.pointer("/node/thread_items")
+                .or_else(|| edge.pointer("/node/thread/thread_items"))
+        })
         .flat_map(|items| posts_at(items, "/post"))
         .collect()
 }
@@ -684,10 +697,17 @@ mod tests {
         assert_eq!(post.reposted_by.as_deref(), Some("ana"));
         assert!(matches!(post.quote, Some(Quote::Post(quoted)) if quoted.code == "quoted"));
 
+        let info = json!({ "tag_header": { "display_name": "Gaming Threads" } });
+        let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+        assert_eq!(post.topic.as_deref(), Some("Gaming Threads"));
+
         // Better the empty post than nothing
         let info = json!({ "share_info": { "reposted_post": { "code": 7 } } });
         let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
-        assert_eq!((&*post.code, post.reposted_by), ("abc", None));
+        assert_eq!(
+            (&*post.code, post.reposted_by, post.topic),
+            ("abc", None, None)
+        );
 
         for (author, expected) in [
             (json!({ "username": "eva" }), Some("eva")),
