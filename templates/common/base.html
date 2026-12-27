@@ -30,9 +30,9 @@
 			{{ macro::time_suffix(num=time) }}
 			<span class="base-inline-separator"> • </span>
 		{% endif %}
-		<a href="https://sr.ht/~nixgoat/shoelace">hub</a><span class="base-inline-separator"> • </span>
-		<a href="https://liberapay.com/nixgoat">donate</a><span class="base-inline-separator"> • </span>
+		<a href="https://sr.ht/~nixgoat/shoelace" target="_blank" rel="noopener">hub</a><span class="base-inline-separator"> • </span>
+		<a href="https://liberapay.com/nixgoat" target="_blank" rel="noopener">donate</a><span class="base-inline-separator"> • </span>
 		{# Add Git revision #}
-		<a href="https://git.sr.ht/~nixgoat/shoelace/commit/{{ rev | trim_end_matches(pat=".0") }}">{{ rev | trim_end_matches(pat=".0") }}</a>
+		<a href="https://git.sr.ht/~nixgoat/shoelace/commit/{{ rev | trim_end_matches(pat=".0") }}" target="_blank" rel="noopener">{{ rev | trim_end_matches(pat=".0") }}</a>
 	</div>
 </body>

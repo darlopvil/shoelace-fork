@@ -1,6 +1,6 @@
 use crate::error::SpoolsError;
 use crate::{
-    media::{Card, Media},
+    media::{Card, Media, Poll},
     user::Author,
     Threads,
 };
@@ -18,6 +18,8 @@ pub struct Post {
     pub quote: Option<Quote>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<Poll>,
     pub likes: u64,
     #[serde(default)]
     pub reposts: u64,
@@ -49,6 +51,8 @@ pub struct Subpost {
     pub quote: Option<Quote>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<Poll>,
     pub likes: u64,
     #[serde(default)]
     pub reposts: u64,

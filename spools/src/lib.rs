@@ -27,7 +27,7 @@ mod user;
 
 pub use browser::Answer;
 pub use error::{SpoolsError, Types};
-pub use media::{Card, Media, MediaKind};
+pub use media::{Card, Media, MediaKind, Poll, PollOption};
 pub use post::{Post, Quote, Subpost};
 pub use threads::{is_cursor, is_shortcode, is_username, Options, Threads};
 pub use user::{Author, Feed, User};

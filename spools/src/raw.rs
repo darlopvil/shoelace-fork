@@ -3,7 +3,7 @@
 //! a shape we don't know, is left empty.
 
 use crate::{
-    media::{Card, Media, MediaKind},
+    media::{Card, Media, MediaKind, Poll, PollOption},
     post::{Quote, Subpost},
     user::Author,
 };
@@ -225,6 +225,61 @@ struct PostInfo {
     linked_inline_media: Option<Linked>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct Tally {
+    #[serde(default, deserialize_with = "lenient")]
+    text: String,
+    #[serde(default, deserialize_with = "lenient")]
+    count: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPoll {
+    tallies: Vec<Value>,
+    #[serde(default, deserialize_with = "lenient")]
+    expires_at: u64,
+}
+
+impl RawPoll {
+    fn into_poll(self) -> Option<Poll> {
+        let options: Vec<_> = read_all::<Tally>("poll option", self.tallies)
+            .into_iter()
+            .map(|tally| PollOption {
+                text: tally.text,
+                votes: tally.count,
+            })
+            .collect();
+
+        (!options.is_empty()).then(|| Poll {
+            votes: options
+                .iter()
+                .fold(0, |sum, option| sum.saturating_add(option.votes)),
+            ends: self.expires_at,
+            options,
+        })
+    }
+}
+
+/// Parts of a post that belong to someone else, or to another post
+const FOREIGN: [&str; 3] = ["share_info", "linked_inline_media", "user"];
+
+/// Finds the poll of a post, which is among its stickers, wherever Threads puts them
+fn poll(value: &Value) -> Option<Poll> {
+    match value {
+        Value::Object(fields) => fields
+            .get("poll")
+            .and_then(|poll| RawPoll::deserialize(poll).ok()?.into_poll())
+            .or_else(|| {
+                fields
+                    .iter()
+                    .filter(|(name, _)| !FOREIGN.contains(&name.as_str()))
+                    .find_map(|(_, value)| poll(value))
+            }),
+        Value::Array(items) => items.iter().find_map(poll),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct RawPost {
     code: String,
@@ -239,8 +294,19 @@ struct RawPost {
     carousel_media: Vec<Value>,
     #[serde(default, deserialize_with = "lenient")]
     text_post_app_info: PostInfo,
+    #[serde(skip)]
+    poll: Option<Poll>,
     #[serde(flatten)]
     media: RawMedia,
+}
+
+impl RawPost {
+    fn read(value: &Value) -> serde_json::Result<RawPost> {
+        let mut post = RawPost::deserialize(value)?;
+        post.poll = poll(value);
+
+        Ok(post)
+    }
 }
 
 /// Reads a post, along with the one it quotes
@@ -266,7 +332,7 @@ fn quote(post: Value) -> Option<Quote> {
         return None;
     }
 
-    Some(match serde_json::from_value::<RawPost>(post) {
+    Some(match RawPost::read(&post) {
         Ok(post) => Quote::Post(Box::new(post.into())),
         Err(_) => Quote::Unavailable,
     })
@@ -300,6 +366,10 @@ impl From<RawPost> for Subpost {
             card = card.or_else(|| linked.card());
             if media.is_empty() {
                 media = attachments(linked.carousel_media, linked.media);
+                // It would be the same picture again
+                if let (Some(card), false) = (&mut card, media.is_empty()) {
+                    card.image.clear();
+                }
             }
         }
 
@@ -315,6 +385,7 @@ impl From<RawPost> for Subpost {
             media,
             quote: None,
             card,
+            poll: post.poll,
             likes: post.like_count,
             reposts: info.repost_count,
             quotes: info.quote_count,
@@ -327,23 +398,19 @@ impl From<RawPost> for Subpost {
 
 /// Reads a list of posts, which are at the given place of each item
 fn posts_at(items: &Value, pointer: &str) -> Vec<Subpost> {
-    let posts = items
+    items
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|item| item.pointer(pointer).cloned())
-        .collect();
-
-    read_all::<RawPost>("post", posts)
-        .into_iter()
-        .map(with_quote)
+        .filter_map(|item| item.pointer(pointer))
+        .filter_map(post)
         .collect()
 }
 
 /// Reads a single post
 pub(crate) fn post(post: &Value) -> Option<Subpost> {
-    serde_json::from_value(post.clone())
-        .map_err(|err| warn!("Couldn't read a post: {err}"))
+    RawPost::read(post)
+        .map_err(|err| warn!("Skipped a post: {err}"))
         .ok()
         .map(with_quote)
 }
@@ -575,6 +642,33 @@ mod tests {
             json!({ "url": "https://l.threads.com/" }),
         ] {
             assert_eq!(card(odd.clone()), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn reads_polls() {
+        let sticker = |tallies: Value| {
+            json!([{ "poll": {
+                "__typename": "XDTPollSticker", "expires_at": 9, "poll_id": "1", "tallies": tallies,
+            }}])
+        };
+        let tallies = json!([{ "count": 76, "text": "yes" }, { "count": null, "text": "no" }]);
+
+        let post = read(vec![item(json!({ "stickers": sticker(tallies.clone()) }))]).remove(0);
+        let poll = post.poll.unwrap();
+        assert_eq!((poll.votes, poll.ends, poll.options.len()), (76, 9, 2));
+        assert_eq!((&*poll.options[1].text, poll.options[1].votes), ("no", 0));
+
+        for changes in [
+            json!({ "stickers": sticker(json!([])) }),
+            json!({ "stickers": sticker(json!(null)) }),
+            json!({ "poll": 7 }),
+            // The one of another post
+            json!({ "text_post_app_info": { "share_info": { "quoted_post": {
+                "stickers": sticker(tallies)
+            }}}}),
+        ] {
+            assert_eq!(read(vec![item(changes)]).remove(0).poll, None);
         }
     }
 

@@ -12,7 +12,7 @@
     <h1 class="error-code">{{ status_code }}</h1>
     <p class="error-description">{{ error }}</p>
     {%- if original -%}
-      <p class="error-original"><a href="{{ original }}" rel="noreferrer">Open it on Threads</a></p>
+      <p class="error-original"><a href="{{ original }}" target="_blank" rel="noreferrer">Open it on Threads</a></p>
     {%- endif -%}
     {# Search bar #}
     <form class="search-form" action="/find">

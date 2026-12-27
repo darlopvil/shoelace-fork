@@ -18,7 +18,7 @@ const ORIGINAL: &str = "https://www.threads.com";
 
 #[derive(Debug, Deserialize, Serialize)]
 enum ResponseTypes {
-    Post(Post),
+    Post(Box<Post>),
     User(User),
     Older(Feed),
 }
@@ -146,7 +146,7 @@ async fn post(
     // Define response values
     let data = Response {
         request: post.into_inner(),
-        response: ResponseTypes::Post(req),
+        response: ResponseTypes::Post(req.into()),
         time: total_time,
         rev: store.rev.clone(),
         base_url: store.base_url.clone(),

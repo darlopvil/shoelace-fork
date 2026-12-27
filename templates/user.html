@@ -56,7 +56,7 @@
 			{%- for link in response.User.links -%}
 			{%- if link is starting_with("https://") or link is starting_with("http://") -%}
 				<div class="user-links">
-					<a href="{{ link }}">{{ link | trim_start_matches(pat="http://") | trim_start_matches(pat="https://") | trim_end_matches(pat="/") }}</a>
+					<a href="{{ link }}" target="_blank" rel="noopener">{{ link | trim_start_matches(pat="http://") | trim_start_matches(pat="https://") | trim_end_matches(pat="/") }}</a>
 				</div>
 			{%- endif -%}
 			{%- endfor -%}

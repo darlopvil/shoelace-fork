@@ -387,6 +387,7 @@ fn read_post(page: &Page, id: u64, code: &str) -> Result<Post, SpoolsError> {
         media: post.media,
         quote: post.quote,
         card: post.card,
+        poll: post.poll,
         likes: post.likes,
         reposts: post.reposts,
         quotes: post.quotes,

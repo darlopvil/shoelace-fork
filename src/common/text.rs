@@ -22,11 +22,15 @@ fn escape(text: &str, out: &mut String) {
     }
 }
 
-// Appends a hyperlink
-fn link(href: &str, text: &str, out: &mut String) {
+// Appends a hyperlink. The ones to other sites open in a new tab
+fn link(href: &str, text: &str, outside: bool, out: &mut String) {
     out.push_str("<a href=\"");
     escape(href, out);
-    out.push_str("\">");
+    out.push_str(if outside {
+        "\" target=\"_blank\" rel=\"noopener\">"
+    } else {
+        "\">"
+    });
     escape(text, out);
     out.push_str("</a>");
 }
@@ -95,13 +99,14 @@ pub(crate) fn to_html(text: &str, base_url: &str) -> String {
 
         if matches!(c, 'h' | 'H') && !after_word {
             if let Some((found, parsed)) = url(rest) {
-                let href = match address::from_url(&parsed) {
-                    Some(path) => format!("{base_url}{path}"),
-                    None => parsed.to_string(),
+                let (href, outside) = match address::from_url(&parsed) {
+                    Some(path) => (format!("{base_url}{path}"), false),
+                    None => (parsed.to_string(), true),
                 };
                 let shown = &found[found.find("://").map_or(0, |i| i + 3)..];
+                let shown = shown.strip_prefix("www.").unwrap_or(shown);
 
-                link(&href, shown.strip_prefix("www.").unwrap_or(shown), &mut out);
+                link(&href, shown, outside, &mut out);
                 read = found.len();
             }
         } else if c == '@' && !after_word && !matches!(previous, Some('@' | '_' | '.' | '/')) {
@@ -110,7 +115,8 @@ pub(crate) fn to_html(text: &str, base_url: &str) -> String {
                 if !rest[1 + name.len()..].starts_with('@') {
                     let at = &rest[..1 + name.len()];
 
-                    link(&format!("{base_url}/{}", at.to_lowercase()), at, &mut out);
+                    let href = format!("{base_url}/{}", at.to_lowercase());
+                    link(&href, at, false, &mut out);
                     read = at.len();
                 }
             }
@@ -205,7 +211,10 @@ mod tests {
         // Without the links and line breaks added on purpose, no markup can be left
         for text in HOSTILE {
             let html = to_html(text, "");
-            let mut left = html.replace("<br>", "").replace("</a>", "");
+            let mut left = html
+                .replace("<br>", "")
+                .replace("</a>", "")
+                .replace("\" target=\"_blank\" rel=\"noopener\">", "\">");
             while let Some(start) = left.find("<a href=\"") {
                 let end = start + 9 + left[start + 9..].find("\">").unwrap() + 2;
                 assert!(!left[start + 9..end - 2].contains(['"', '\'', '<', '>', ' ']));
@@ -231,18 +240,18 @@ mod tests {
 
     #[test]
     fn links_urls() {
-        let a = "<a href=\"https://example.org/a\">example.org/a</a>";
+        let a = "<a href=\"https://example.org/a\" target=\"_blank\" rel=\"noopener\">example.org/a</a>";
         for (text, html) in [
             ("https://example.org/a\nnext", format!("{a}<br>next")),
             ("(https://example.org/a).", format!("({a}).")),
             ("see https://www.example.org/a, ok?", {
-                "see <a href=\"https://www.example.org/a\">example.org/a</a>, ok?".into()
+                "see <a href=\"https://www.example.org/a\" target=\"_blank\" rel=\"noopener\">example.org/a</a>, ok?".into()
             }),
             ("https://example.org/a_(b)", {
-                "<a href=\"https://example.org/a_(b)\">example.org/a_(b)</a>".into()
+                "<a href=\"https://example.org/a_(b)\" target=\"_blank\" rel=\"noopener\">example.org/a_(b)</a>".into()
             }),
             ("https://example.org/?a=1&b=2", {
-                "<a href=\"https://example.org/?a=1&amp;b=2\">example.org/?a=1&amp;b=2</a>".into()
+                "<a href=\"https://example.org/?a=1&amp;b=2\" target=\"_blank\" rel=\"noopener\">example.org/?a=1&amp;b=2</a>".into()
             }),
             ("👉https://example.org/a", format!("👉{a}")),
         ] {
@@ -331,6 +340,7 @@ mod tests {
             "media": media, "quote": null, "likes": 1, "parents": [], "replies": [],
             "reply_count": 5, "more_replies": true,
             "reposts": 1, "quotes": 2, "shares": 0,
+            "poll": { "options": [{ "text": hostile, "votes": 1 }], "votes": 1, "ends": 1 },
             "card": { "url": hostile, "title": hostile, "site": hostile, "image": hostile },
         });
         post["quote"] = json!({ "Post": post.clone() });

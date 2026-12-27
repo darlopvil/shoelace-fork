@@ -30,3 +30,20 @@ pub struct Card {
     /// Picture of the page. Empty if it has none
     pub image: String,
 }
+
+/// Poll of a post
+#[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Poll {
+    pub options: Vec<PollOption>,
+    /// Votes of every option
+    pub votes: u64,
+    /// Seconds since 1970. Zero when it isn't known
+    pub ends: u64,
+}
+
+/// Something that can be voted in a poll
+#[derive(Debug, Default, Serialize, Deserialize, Clone, PartialEq)]
+pub struct PollOption {
+    pub text: String,
+    pub votes: u64,
+}

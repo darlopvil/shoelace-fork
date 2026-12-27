@@ -75,15 +75,18 @@
 		{%- if post.media | length > 0 -%}
 			{{ self::media(media=post.media, subpost=clickable) }}
 		{%- endif -%}
+		{%- if post.poll -%}
+			{{ self::poll(poll=post.poll) }}
+		{%- endif -%}
 		{%- if post.card -%}
 			{{ self::card(card=post.card) }}
 		{%- endif -%}
 		{%- if post.quote -%}
 			{{ self::quote(quote=post.quote) }}
-		{%- elif not post.body and not post.card and post.media | length == 0 -%}
+		{%- elif not post.body and not post.card and not post.poll and post.media | length == 0 -%}
 			<p class="post-body post-empty">Threads didn't say what's in this post
 			{%- if post.code -%}
-				. <a href="https://www.threads.com/@{{post.author.username}}/post/{{post.code}}" rel="noreferrer">Open it there</a>
+				. <a href="https://www.threads.com/@{{post.author.username}}/post/{{post.code}}" target="_blank" rel="noreferrer">Open it there</a>
 			{%- endif -%}
 			</p>
 		{%- endif -%}
@@ -105,9 +108,29 @@
 	{%- endif -%}
 {% endmacro count %}
 
+{# Votes of a poll, which can only be cast on Threads #}
+{% macro poll(poll) %}
+	<div class="post-poll">
+		{%- for option in poll.options -%}
+			<p class="post-poll-option">
+				<span>{{option.text}}</span>
+				<span>{% if poll.votes %}{{ option.votes * 100 / poll.votes | round }}{% else %}0{% endif %}%</span>
+				<progress max="{% if poll.votes %}{{poll.votes}}{% else %}1{% endif %}" value="{{option.votes}}"></progress>
+			</p>
+		{%- endfor -%}
+		<p class="post-poll-total">{{ self::suffix(num=poll.votes) }} {% if poll.votes == 1 %}vote{% else %}votes{% endif %}
+		{%- if poll.ends -%}
+			<span class="base-inline-separator"> • </span>
+			{%- if poll.ends > now(timestamp=true) %}Open until {% else %}Closed on {% endif -%}
+			{{ poll.ends | date }}
+		{%- endif -%}
+		</p>
+	</div>
+{% endmacro poll %}
+
 {# Page linked by a post #}
 {% macro card(card) %}
-	<a class="post-card" href="{{card.url}}">
+	<a class="post-card" href="{{card.url}}" target="_blank" rel="noopener">
 		{%- if card.image -%}
 			<img class="post-card-image" src="{{card.image}}" alt="">
 		{%- endif -%}
@@ -130,6 +153,9 @@
 			{%- endif -%}
 			{%- if quote.Post.media | length > 0 -%}
 				{{ self::media(media=quote.Post.media, subpost=true) }}
+			{%- endif -%}
+			{%- if quote.Post.poll -%}
+				{{ self::poll(poll=quote.Post.poll) }}
 			{%- endif -%}
 			{%- if quote.Post.card -%}
 				{{ self::card(card=quote.Post.card) }}
