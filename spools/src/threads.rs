@@ -5,7 +5,7 @@ use crate::{
     page::{Page, Tokens},
     post::{Post, Subpost},
     raw::{self, RawUser},
-    user::{Feed, User},
+    user::{Feed, Tab, User},
 };
 use reqwest::Url;
 use serde::Deserialize;
@@ -142,11 +142,17 @@ impl Threads {
 
     /// Fetch user information
     pub async fn fetch_user(&self, tag: &str) -> Result<User, SpoolsError> {
+        self.fetch_tab(tag, Tab::Threads).await
+    }
+
+    /// Fetch user information, with the posts of one of its tabs. Only the first tab goes on after
+    /// the first page, as Threads asks for an account in the others
+    pub async fn fetch_tab(&self, tag: &str, tab: Tab) -> Result<User, SpoolsError> {
         if !is_username(tag) {
             return Err(SpoolsError::NotFound(Types::User));
         }
 
-        let (address, page) = self.open_profile(tag).await?;
+        let (address, page) = self.open_profile(tag, tab).await?;
         let user = page
             .find_where("/user", |user| user["username"].is_string())
             .ok_or_else(|| unknown("profile"))?;
@@ -158,17 +164,19 @@ impl Threads {
         // Only its followers can see the posts if it's private
         let private = user.is_private();
         let mut found = Feed::default();
-        if !private {
+        // Without a tab, Threads could show the profile, and its posts are other ones
+        if !private && address.ends_with(tab.path()) {
             found = page
                 .find("/mediaData")
                 .and_then(feed)
                 .ok_or_else(|| unknown("list of posts"))?;
-            let profile = Profile::new(address, page).map(|page| self.keep_open(tag, page));
+            let next = found.next.take().filter(|_| tab == Tab::Threads);
 
             // A page only has the first ones. The profile is still useful without the rest
-            if let Some(cursor) = &found.next {
+            if let Some(cursor) = next {
+                let profile = Profile::new(address, page).map(|page| self.keep_open(tag, page));
                 let more = match profile {
-                    Ok(profile) => self.scroll(&profile, cursor).await,
+                    Ok(profile) => self.scroll(&profile, &cursor).await,
                     Err(err) => Err(err),
                 };
                 match more {
@@ -176,7 +184,10 @@ impl Threads {
                         found.posts.extend(more.posts);
                         found.next = more.next;
                     }
-                    Err(err) => warn!("Skipped some posts of a profile: {err}"),
+                    Err(err) => {
+                        warn!("Skipped some posts of a profile: {err}");
+                        found.next = Some(cursor);
+                    }
                 }
             }
 
@@ -207,7 +218,7 @@ impl Threads {
         let profile = match self.opened(tag) {
             Some(profile) => profile,
             None => {
-                let (address, page) = self.open_profile(tag).await?;
+                let (address, page) = self.open_profile(tag, Tab::Threads).await?;
                 self.keep_open(tag, Profile::new(address, page)?)
             }
         };
@@ -228,11 +239,11 @@ impl Threads {
         self.opened(tag).is_some()
     }
 
-    async fn open_profile(&self, tag: &str) -> Result<(String, Page), SpoolsError> {
+    async fn open_profile(&self, tag: &str, tab: Tab) -> Result<(String, Page), SpoolsError> {
         // Threads only finds them in lowercase
         let visit = self
             .browser
-            .visit(&format!("/@{}", tag.to_lowercase()))
+            .visit(&format!("/@{}{}", tag.to_lowercase(), tab.path()))
             .await?;
 
         match visit {

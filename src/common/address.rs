@@ -14,8 +14,10 @@ pub(crate) fn from_path(path: &str) -> Option<String> {
 
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     match segments[..] {
-        // The tabs of a profile aren't available, but the profile is
-        [name] | [name, "replies" | "media" | "reposts"] => user(name),
+        [name] => user(name),
+        [name, tab @ ("replies" | "media" | "reposts")] => {
+            user(name).map(|user| format!("{user}/{tab}"))
+        }
         [name, "post", code] | [name, "post", code, "media" | "embed"] => {
             user(name).and_then(|_| post(code))
         }
@@ -75,8 +77,8 @@ mod tests {
             ("/@zuck", "/@zuck"),
             ("/@Zuck/", "/@zuck"),
             ("/%40zuck", "/@zuck"),
-            ("/@zuck/replies", "/@zuck"),
-            ("/@zuck/media/", "/@zuck"),
+            ("/@Zuck/replies", "/@zuck/replies"),
+            ("/@zuck/media/", "/@zuck/media"),
             ("/@zuck/post/DZaExc0ESvs", POST),
             ("/@zuck/post/DZaExc0ESvs/", POST),
             ("/@zuck/post/DZaExc0ESvs/embed", POST),

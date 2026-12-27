@@ -135,6 +135,8 @@ struct ShareInfo {
     // Someone else's picture or video, without quoting the rest of the post
     #[serde(default, deserialize_with = "lenient")]
     quoted_attachment_post: Value,
+    #[serde(default, deserialize_with = "lenient")]
+    reposted_post: Value,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -219,6 +221,8 @@ struct PostInfo {
     reshare_count: u64,
     #[serde(default, deserialize_with = "lenient")]
     share_info: ShareInfo,
+    #[serde(default, deserialize_with = "lenient")]
+    reply_to_author: Option<RawAuthor>,
     #[serde(default, deserialize_with = "lenient")]
     link_preview_attachment: Option<LinkPreview>,
     #[serde(default, deserialize_with = "lenient")]
@@ -309,9 +313,22 @@ impl RawPost {
     }
 }
 
-/// Reads a post, along with the one it quotes
+/// Reads a post, along with the one it quotes. If it's a repost, it's the original one
 fn with_quote(mut post: RawPost) -> Subpost {
     let shared = std::mem::take(&mut post.text_post_app_info.share_info);
+
+    if !shared.reposted_post.is_null() {
+        match RawPost::read(&shared.reposted_post) {
+            Ok(mut original) => {
+                // Only the first one counts, so this can't go on forever
+                original.text_post_app_info.share_info.reposted_post = Value::Null;
+                let mut original = with_quote(original);
+                original.reposted_by = Some(post.user.username);
+                return original;
+            }
+            Err(err) => warn!("Couldn't read a reposted post: {err}"),
+        }
+    }
 
     let mut post = Subpost::from(post);
     post.quote = quote(shared.quoted_post).or_else(|| {
@@ -357,6 +374,10 @@ fn attachments(list: Vec<Value>, single: RawMedia) -> Vec<Media> {
 impl From<RawPost> for Subpost {
     fn from(post: RawPost) -> Self {
         let info = post.text_post_app_info;
+        let reply_to = info
+            .reply_to_author
+            .map(|author| author.username)
+            .filter(|name| *name != post.user.username);
         let mut media = attachments(post.carousel_media, post.media);
         let mut card = info
             .link_preview_attachment
@@ -384,6 +405,8 @@ impl From<RawPost> for Subpost {
             body: post.caption.text,
             media,
             quote: None,
+            reply_to,
+            reposted_by: None,
             card,
             poll: post.poll,
             likes: post.like_count,
@@ -642,6 +665,38 @@ mod tests {
             json!({ "url": "https://l.threads.com/" }),
         ] {
             assert_eq!(card(odd.clone()), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn reads_reposts_and_replies() {
+        let original = item(json!({
+            "code": "original", "user": { "username": "eva" },
+            "text_post_app_info": { "share_info": {
+                "quoted_post": item(json!({ "code": "quoted" }))["post"],
+                "reposted_post": item(json!({ "code": "loop" }))["post"],
+            }},
+        }));
+        let info = json!({ "share_info": { "reposted_post": original["post"] } });
+        let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+        assert_eq!(post.code, "original");
+        assert_eq!(post.author.username, "eva");
+        assert_eq!(post.reposted_by.as_deref(), Some("ana"));
+        assert!(matches!(post.quote, Some(Quote::Post(quoted)) if quoted.code == "quoted"));
+
+        // Better the empty post than nothing
+        let info = json!({ "share_info": { "reposted_post": { "code": 7 } } });
+        let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+        assert_eq!((&*post.code, post.reposted_by), ("abc", None));
+
+        for (author, expected) in [
+            (json!({ "username": "eva" }), Some("eva")),
+            (json!({ "username": "ana" }), None),
+            (json!(null), None),
+        ] {
+            let info = json!({ "reply_to_author": author });
+            let post = read(vec![item(json!({ "text_post_app_info": info }))]).remove(0);
+            assert_eq!(post.reply_to.as_deref(), expected);
         }
     }
 

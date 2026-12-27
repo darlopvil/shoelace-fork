@@ -2,7 +2,7 @@
 {% import "common/macro.html" as macro %}
 
 {# Set user's username as the website title #}
-{% block title %}@{{request}}{% endblock title %}
+{% block title %}{% if tab != "threads" %}{{ tab | capitalize }} • {% endif %}@{{request}}{% endblock title %}
 
 {% block head %}
 	<link rel="stylesheet" href="/static/css/user.css">
@@ -63,16 +63,29 @@
 		</div>
 	</div>
 
+	{# Lists of posts, with the same addresses as in Threads #}
+	{%- if not response.User.private -%}
+		<nav class="user-tabs">
+			{%- for name in ["threads", "replies", "media", "reposts"] -%}
+				<a href="/@{{request}}{% if name != "threads" %}/{{name}}{% endif %}"{% if name == tab %} aria-current="page"{% endif %}>{{ name | capitalize }}</a>
+			{%- endfor -%}
+		</nav>
+	{%- endif -%}
+
 	{# Add user's posts, if there's any #}
 	{%- if response.User.posts -%}
 		{%- for post in response.User.posts -%}
 			<hr>
-			{{ macro::subpost(post=post) }}
+			{{ macro::subpost(post=post, listed=true) }}
 		{%- endfor -%}
 		{{ macro::older(user=request, next=response.User.next) }}
+		{%- if tab != "threads" -%}
+			<hr>
+			<p class="user-older">Threads only shows the latest ones without an account</p>
+		{%- endif -%}
 	{%- else -%}
 		<hr>
-		<p class="user-empty">{% if response.User.private %}This account is private{% else %}There are no posts yet{% endif %}</p>
+		<p class="user-empty">{% if response.User.private %}This account is private{% else %}There's nothing here{% endif %}</p>
 	{%- endif -%}
 
 {% endblock body %}

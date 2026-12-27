@@ -14,7 +14,7 @@
 
 	{%- for post in response.Older.posts -%}
 		<hr>
-		{{ macro::subpost(post=post) }}
+		{{ macro::subpost(post=post, listed=true) }}
 	{%- else -%}
 		<hr>
 		<p class="user-empty">There are no more posts</p>

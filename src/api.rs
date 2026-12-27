@@ -4,6 +4,7 @@ use actix_web::{
     web::{self, Data},
     HttpResponse, Responder, Result,
 };
+use spools::Tab;
 
 // User API endpoint
 #[get("/user/{user}")]
@@ -20,7 +21,7 @@ async fn user(
         Some(cursor) => req::older(user, cursor, client, store)
             .await
             .map(|body| HttpResponse::Ok().json(body)),
-        None => req::user(user, client, store)
+        None => req::user(user, Tab::Threads, client, store)
             .await
             .map(|body| HttpResponse::Ok().json(body)),
     };
@@ -32,6 +33,21 @@ async fn user(
 }
 
 // Post API endpoint
+// User API endpoint, for the other tabs
+#[get("/user/{user}/{tab:replies|media|reposts}")]
+async fn profile_tab(
+    path: web::Path<(String, Tab)>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<impl Responder> {
+    let (name, tab) = path.into_inner();
+
+    req::user(name, tab, client, store)
+        .await
+        .map(web::Json)
+        .map_err(|error| error.into_json())
+}
+
 #[get("/post/{post}")]
 async fn post(
     path: web::Path<String>,

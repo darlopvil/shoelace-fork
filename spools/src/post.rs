@@ -49,6 +49,12 @@ pub struct Subpost {
     pub body: String,
     pub media: Vec<Media>,
     pub quote: Option<Quote>,
+    /// Who it answers to, unless it's its own author
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    /// Who shared it in their own profile, if it's there because of that
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reposted_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

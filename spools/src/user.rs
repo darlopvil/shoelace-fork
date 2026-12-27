@@ -18,6 +18,30 @@ pub struct User {
     pub next: Option<String>,
 }
 
+/// Lists of posts that a profile has
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tab {
+    #[default]
+    Threads,
+    /// What they answered to others, after the post they were answering
+    Replies,
+    Media,
+    Reposts,
+}
+
+impl Tab {
+    /// Path that follows the one of the profile
+    pub fn path(self) -> &'static str {
+        match self {
+            Tab::Threads => "",
+            Tab::Replies => "/replies",
+            Tab::Media => "/media",
+            Tab::Reposts => "/reposts",
+        }
+    }
+}
+
 /// Some posts of a profile
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Feed {

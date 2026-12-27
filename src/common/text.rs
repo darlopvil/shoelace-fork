@@ -342,6 +342,7 @@ mod tests {
             "reposts": 1, "quotes": 2, "shares": 0,
             "poll": { "options": [{ "text": hostile, "votes": 1 }], "votes": 1, "ends": 1 },
             "card": { "url": hostile, "title": hostile, "site": hostile, "image": hostile },
+            "reposted_by": hostile, "reply_to": hostile,
         });
         post["quote"] = json!({ "Post": post.clone() });
         post["replies"] = json!([post.clone()]);
@@ -362,7 +363,7 @@ mod tests {
         ] {
             let context = tera::Context::from_value(json!({
                 "request": hostile, "response": response, "time": 1, "rev": "x",
-                "base_url": "https://shoelace.example", "rss": true,
+                "base_url": "https://shoelace.example", "rss": true, "tab": "replies",
             }))
             .unwrap();
             let html = TEMPLATES.render(template, &context).unwrap();

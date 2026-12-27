@@ -7,6 +7,15 @@
 	align-items: center;
 }
 
+/* Why a subpost is in a list */
+.subpost-context {
+	box-sizing: border-box;
+	width: 90%;
+	margin: 20pt 0 -14pt 0;
+	padding: 0;
+	font-size: 0.9em;
+}
+
 /* What others answered to a subpost, next to a line that joins it all */
 .subpost-replies {
 	box-sizing: border-box;

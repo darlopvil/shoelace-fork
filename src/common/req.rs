@@ -6,7 +6,7 @@ use actix_web::web::Data;
 use reqwest::Url;
 use spools::{
     is_cursor, is_shortcode, is_username, Card, Feed, Media, Post, Quote, SpoolsError, Subpost,
-    Types, User,
+    Tab, Types, User,
 };
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use std::sync::Arc;
 const USER_COST: u32 = 2;
 const POST_COST: u32 = 1;
 const OLDER_COST: u32 = 1;
+const TAB_COST: u32 = 1;
 
 lazy_static! {
     // Shared by pages, the API and feeds
@@ -68,6 +69,7 @@ fn proxy_posts(posts: &mut [Subpost], data: &ShoelaceData) {
 #[tracing::instrument(err(Display), skip_all, fields(error))]
 pub(crate) async fn user(
     user: String,
+    tab: Tab,
     client: Client,
     store: Data<ShoelaceData>,
 ) -> Result<User, Error> {
@@ -75,20 +77,29 @@ pub(crate) async fn user(
         return Err(Arc::new(SpoolsError::NotFound(Types::User)).into());
     }
 
+    // Only the first tab asks for more posts than those in the page
+    let cost = if tab == Tab::Threads {
+        USER_COST
+    } else {
+        TAB_COST
+    };
+
     // Fetch user
     let fetched = USERS
         .get(
-            &user.to_lowercase(),
+            &format!("{}{}", user.to_lowercase(), tab.path()),
             store.max_age,
-            || store.queries.spend(client, USER_COST),
-            || store.threads.fetch_user(&user),
+            || store.queries.spend(client, cost),
+            || store.threads.fetch_tab(&user, tab),
         )
         .await?;
     let mut resp = User::clone(&fetched);
 
-    // Every post should have the same profile picture
+    // All of their posts should have the same profile picture
     for post in resp.posts.iter_mut() {
-        post.author.pfp.clone_from(&resp.pfp);
+        if post.author.username.eq_ignore_ascii_case(&user) {
+            post.author.pfp.clone_from(&resp.pfp);
+        }
     }
 
     resp.pfp = proxy::link(&resp.pfp, &store);

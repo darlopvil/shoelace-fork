@@ -9,7 +9,7 @@ use actix_web::{
     HttpResponse, Responder,
 };
 use serde::{Deserialize, Serialize};
-use spools::{is_shortcode, is_username, Feed, Post, User};
+use spools::{is_shortcode, is_username, Feed, Post, Tab, User};
 use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 use tera::Context;
 
@@ -27,6 +27,7 @@ enum ResponseTypes {
 #[derive(Debug, Deserialize, Serialize)]
 struct Response {
     request: String,
+    tab: Tab,
     response: ResponseTypes,
     time: u128,
     rev: String,
@@ -68,6 +69,39 @@ async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
         .body(resp))
 }
 
+// User frontend, for the other tabs
+#[get("/@{user}/{tab:replies|media|reposts}")]
+async fn profile_tab(
+    path: web::Path<(String, Tab)>,
+    client: Client,
+    store: Data<ShoelaceData>,
+) -> Result<HttpResponse, ErrorPage> {
+    let start_time = time_log()?;
+    let (name, tab) = path.into_inner();
+
+    let response = req::user(name.clone(), tab, client, store.to_owned())
+        .await
+        .map_err(|error| {
+            let original = is_username(&name).then(|| format!("{ORIGINAL}/@{name}{}", tab.path()));
+            ErrorPage::new(error, original)
+        })?;
+
+    let data = Response {
+        request: name,
+        tab,
+        response: ResponseTypes::User(response),
+        time: time_log()? - start_time,
+        rev: store.rev.clone(),
+        base_url: store.base_url.clone(),
+        rss: store.rss,
+    };
+    let resp = TEMPLATES.render("user.html", &Context::from_serialize(data)?)?;
+
+    Ok(HttpResponse::Ok()
+        .insert_header(ContentType::html())
+        .body(resp))
+}
+
 // User frontend
 #[get("/@{user}")]
 async fn user(
@@ -89,7 +123,7 @@ async fn user(
         ),
         None => (
             "user.html",
-            req::user(user.clone(), client, store.to_owned())
+            req::user(user.clone(), Tab::Threads, client, store.to_owned())
                 .await
                 .map(ResponseTypes::User),
         ),
@@ -106,6 +140,7 @@ async fn user(
     // Define response values
     let data = Response {
         request: user.into_inner(),
+        tab: Tab::Threads,
         response,
         time: response_time,
         rev: store.rev.clone(),
@@ -146,6 +181,7 @@ async fn post(
     // Define response values
     let data = Response {
         request: post.into_inner(),
+        tab: Tab::Threads,
         response: ResponseTypes::Post(req.into()),
         time: total_time,
         rev: store.rev.clone(),

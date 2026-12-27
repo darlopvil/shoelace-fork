@@ -239,6 +239,7 @@ async fn main() -> std::io::Result<()> {
             app = app
                 .service(ResourceFiles::new("/static", generated))
                 .service(front::user)
+                .service(front::profile_tab)
                 .service(front::post)
                 .service(front::home)
                 .service(front::find);
@@ -246,7 +247,12 @@ async fn main() -> std::io::Result<()> {
 
         // API
         if config.endpoint.api {
-            app = app.service(web::scope("/api").service(api::post).service(api::user));
+            app = app.service(
+                web::scope("/api")
+                    .service(api::post)
+                    .service(api::user)
+                    .service(api::profile_tab),
+            );
         }
 
         // RSS

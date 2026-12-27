@@ -167,8 +167,14 @@
 {% endmacro quote %}
 
 {# Return subpost, with its customized styling #}
-{% macro subpost(post) %}
+{% macro subpost(post, listed=false) %}
 	<div class="subpost">
+		{# In a list, it isn't clear why it's there #}
+		{%- if post.reposted_by -%}
+			<p class="subpost-context post-faint">Reposted by @{{post.reposted_by}}</p>
+		{%- elif listed and post.reply_to -%}
+			<p class="subpost-context post-faint">Replying to <a href="/@{{post.reply_to}}">@{{post.reply_to}}</a></p>
+		{%- endif -%}
 		{{ self::post(post=post, clickable=true) }}
 		{# Rest of the conversation, if there's any #}
 		{%- if post.replies -%}

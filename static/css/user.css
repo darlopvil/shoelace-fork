@@ -55,6 +55,25 @@
 	color: #888;
 }
 
+/* Lists of posts of a profile */
+.user-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 4pt 20pt;
+	padding: 0 16pt 14pt 16pt;
+}
+
+.user-tabs a {
+	padding: 4pt 0;
+}
+
+.user-tabs a[aria-current] {
+	color: inherit;
+	font-weight: bold;
+	border-bottom: 2px solid;
+}
+
 /* Leads to more posts, and says whose they are */
 .user-older {
 	margin: 20pt 16pt;

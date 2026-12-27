@@ -10,7 +10,7 @@ use actix_web::{
 };
 use chrono::{TimeZone, Utc};
 use rss::{ChannelBuilder, ImageBuilder, Item, ItemBuilder};
-use spools::{Quote, Subpost};
+use spools::{Quote, Subpost, Tab};
 
 // Text of a post, followed by the post it quotes
 fn description(post: &Subpost, base_url: &str) -> String {
@@ -37,7 +37,7 @@ pub(crate) async fn user(
     store: Data<ShoelaceData>,
 ) -> Result<impl Responder> {
     // Fetch user
-    let request = req::user(user.clone(), client, store.to_owned()).await;
+    let request = req::user(user.clone(), Tab::Threads, client, store.to_owned()).await;
 
     match request {
         Ok(response) => {
