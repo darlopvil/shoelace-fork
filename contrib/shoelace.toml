@@ -68,6 +68,9 @@ posts="30143737748566401"
 level = "info"
 # Whether to log the IP of an incoming connection
 log_ips = false
+# Whether to log which profiles, posts and files are visited. Without it, a visit to a profile is
+# logged as "/@{user}"
+log_paths = false
 # Store logs in a text file
 store = false
 # Where to store the logs in that case

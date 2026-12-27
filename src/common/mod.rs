@@ -5,5 +5,6 @@ pub(crate) mod config;
 pub(crate) mod error;
 pub(crate) mod headers;
 pub(crate) mod limit;
+pub(crate) mod log;
 pub(crate) mod req;
 pub(crate) mod text;

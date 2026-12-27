@@ -20,8 +20,9 @@ use crate::common::{
     config::{Backends, Settings, Tls},
     headers,
     limit::Limiter,
+    log,
 };
-use actix_web::{dev::ServiceResponse, middleware::Logger, web, App, HttpServer};
+use actix_web::{web, App, HttpServer};
 use actix_web_static_files::ResourceFiles;
 use git_version::git_version;
 use include_dir::{include_dir, Dir};
@@ -88,19 +89,6 @@ lazy_static! {
     };
 }
 
-// Sets characters depending on web server response code
-fn log_err(res: &ServiceResponse) -> String {
-    let status = res.status().as_u16();
-
-    if status == 404 {
-        "??".to_string()
-    } else if status >= 400 {
-        "!!".to_string()
-    } else {
-        "<3".to_string()
-    }
-}
-
 // Web server
 #[instrument(name = "shoelace::main")]
 #[actix_web::main]
@@ -132,7 +120,7 @@ async fn main() -> std::io::Result<()> {
     let (non_blocking, _guard) = tracing_appender::non_blocking(std::io::stdout());
     let registry = Registry::default()
         .with(if config.logging.store {
-            let file = File::create(config.logging.output)?;
+            let file = File::create(&config.logging.output)?;
             Some(Layer::default().with_writer(Mutex::new(file)))
         } else {
             None
@@ -207,21 +195,7 @@ async fn main() -> std::io::Result<()> {
         let mut app = App::new()
             .wrap(headers::security(data.proxy, &data.base_url))
             // Start web request logger
-            .wrap(
-                Logger::new(
-                    format!(
-                        "%{{ERROR_STATUS}}xo %s{}%U %Dms",
-                        if config.logging.log_ips {
-                            " %{r}a"
-                        } else {
-                            " "
-                        }
-                    )
-                    .as_str(),
-                )
-                .custom_response_replace("ERROR_STATUS", log_err)
-                .log_target("shoelace::web"),
-            )
+            .wrap(log::requests(&config.logging))
             .app_data(data.clone())
             /* Set 404 page to be the default page shown if no routes are provided.
             If the frontend is displayed, these will be replaced by a plaintext version.*/

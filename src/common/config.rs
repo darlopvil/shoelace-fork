@@ -76,11 +76,12 @@ pub(crate) struct Limits {
 }
 
 // Logging settings
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Logging {
     pub(crate) level: String,
 
     pub(crate) log_ips: bool,
+    pub(crate) log_paths: bool,
 
     pub(crate) store: bool,
     pub(crate) output: String,
@@ -118,6 +119,7 @@ impl Settings {
             .set_default("limits.files_per_minute", 300)?
             .set_default("logging.level", "info")?
             .set_default("logging.log_ips", false)?
+            .set_default("logging.log_paths", false)?
             .set_default("logging.store", false)?
             .set_default("logging.output", "")?;
 
