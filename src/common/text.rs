@@ -23,6 +23,12 @@ fn escape(text: &str, out: &mut String) {
     }
 }
 
+pub(crate) fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    escape(text, &mut out);
+    out
+}
+
 // Appends a hyperlink. The ones to other sites open in a new tab
 fn link(href: &str, text: &str, outside: bool, out: &mut String) {
     out.push_str("<a href=\"");

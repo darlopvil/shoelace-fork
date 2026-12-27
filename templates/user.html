@@ -11,6 +11,10 @@
 		<link rel="stylesheet" href="/static/css/post.css">
 		<link rel="stylesheet" href="/static/css/subpost.css">
 	{%- endif -%}
+	{# Lets feed readers find the feed #}
+	{%- if rss -%}
+		<link rel="alternate" type="application/rss+xml" title="{{response.User.name}} (@{{request}})" href="{{ base_url | safe }}/rss/{{request}}">
+	{%- endif -%}
 	{# Open Graph properties #}
 	<meta property="og:type" content="profile">
 	<meta property="og:title" content="{{response.User.name}} (@{{request}})">
