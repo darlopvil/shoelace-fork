@@ -1,3 +1,8 @@
+/* Text that matters less, but still has to be readable */
+:root {
+	--faint: #bbb;
+}
+
 /* -- base -- */
 
 /* Logo */
@@ -25,7 +30,21 @@
 .base-footer {
 	margin: 12pt 0;
 	font-size: 11pt;
-	opacity: 50%;
+	color: var(--faint);
+}
+
+.base-footer a {
+	color: inherit;
+}
+
+/* Only for screen readers */
+.base-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 /* -- meta -- */
@@ -35,8 +54,6 @@ body {
 	font-family: Arial, Helvetica, sans-serif;
 	background-color: #101010;
 	color: white;
-	left: 100%;
-	right: 100%;
 	display: flex;
 	margin-top: 8pt;
 	align-items: center;
@@ -54,6 +71,20 @@ a:hover {
 	color: aliceblue;
 }
 
+/* Among text, the color isn't enough to tell them apart */
+h1 a,
+p a {
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+}
+
+/* Where the keyboard is */
+:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
 /* Vertical separator */
 hr {
 	width: 100%;
@@ -65,7 +96,7 @@ hr {
 /* Text separator */
 .base-inline-separator {
 	user-select: none;
-	color: #666;
+	color: var(--faint);
 }
 
 /* Form container */
@@ -94,13 +125,15 @@ hr {
 	color: white;
 }
 
-#search-value:focus {
-	outline-width: 0;
-	outline: none;
+/* The form would cut what is outside of them */
+.search-form :focus-visible {
+	outline-offset: -4px;
 }
 
 #search-value::placeholder {
 	font-style: italic;
+	color: var(--faint);
+	opacity: 1;
 }
 
 /* Go button */
@@ -141,14 +174,13 @@ hr {
 		width: 95vw;
 	}
 }
-@media (max-width: 700px) {
-	.search-value {
-		flex: 1;
-	}
-}
 
 /* Light mode adjustments */
 @media (prefers-color-scheme: light) {
+	:root {
+		--faint: #484848;
+	}
+
 	body {
 		background-color: #CFCFCF;
 		color: black;
@@ -169,10 +201,6 @@ hr {
 
 	hr {
 		color: #ccc;
-	}
-
-	#search-title {
-		text-shadow: 0 0 4px #666;
 	}
 
 	.search-form {

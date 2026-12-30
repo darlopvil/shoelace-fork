@@ -18,7 +18,9 @@
     {%- set object = response.Post.media | first -%}
     {%- if object.kind == "Image" -%}
       <meta property="og:image" content="{{object.content}}">
-      <meta property="og:image:alt" content="{{object.alt}}">
+      {%- if object.alt -%}
+        <meta property="og:image:alt" content="{{object.alt}}">
+      {%- endif -%}
     {%- else -%}
       <meta property="og:video" content="{{object.content}}">
     {%- endif -%}
@@ -27,6 +29,8 @@
 {% endblock head %}
 
 {% block body %}
+  <h1 class="base-hidden">Post by @{{response.Post.author.username}}</h1>
+
   {# Adds parents #}
   {%- for post in response.Post.parents -%}
     {{ macro::subpost(post=post) }}

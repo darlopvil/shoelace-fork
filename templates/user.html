@@ -32,7 +32,7 @@
 	<div class="user-profile">
 		{# Embed user's profile picture #}
 		{%- if response.User.pfp -%}
-			<img class="user-pfp" src="{{response.User.pfp}}">
+			<img class="user-pfp" src="{{response.User.pfp}}" alt="Profile picture of @{{request}}">
 		{%- endif -%}
 		<div class="user-info">
 			{# Display title, which includes the user's display name and verification badge, if applicable #}
@@ -45,11 +45,11 @@
 					<a class="user-feed-link" href="{{base_url}}/rss/{{request}}" title="Subscribe to RSS feed">
 						<img class="user-feed" src="/static/img/feed.svg" alt="Subscribe to RSS feed">
 					</a>
-				{%- endif -%}				
+				{%- endif -%}
 			</div>
 		
 			{# Display user's details, including username and follower count #}
-			<p class="user-details">@{{request}}<span class="base-inline-separator"> • </span>{{ macro::suffix(num=response.User.followers) }} followers</h4>
+			<p class="user-details">@{{request}}<span class="base-inline-separator"> • </span>{{ macro::suffix(num=response.User.followers) }} followers</p>
 			
 			{# Add user's bio, if filled #}
 			{%- if response.User.bio | length > 0 -%}
@@ -69,7 +69,7 @@
 
 	{# Lists of posts, with the same addresses as in Threads #}
 	{%- if not response.User.private -%}
-		<nav class="user-tabs">
+		<nav class="user-tabs" aria-label="Posts of @{{request}}">
 			{%- for name in ["threads", "replies", "media", "reposts"] -%}
 				<a href="/@{{request}}{% if name != "threads" %}/{{name}}{% endif %}"{% if name == tab %} aria-current="page"{% endif %}>{{ name | capitalize }}</a>
 			{%- endfor -%}

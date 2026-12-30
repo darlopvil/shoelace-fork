@@ -81,7 +81,7 @@
 
 /* Post with contents that can't be shown */
 .post-empty {
-	color: #888;
+	color: var(--faint);
 	font-style: italic;
 }
 
@@ -124,7 +124,7 @@
 
 .post-poll-total {
 	margin: 0;
-	color: #888;
+	color: var(--faint);
 	font-size: 0.9em;
 }
 
@@ -159,7 +159,7 @@
 }
 
 .post-card-site {
-	color: #888;
+	color: var(--faint);
 	font-size: 0.9em;
 }
 
@@ -167,7 +167,7 @@
 .post-more {
 	width: 90%;
 	margin: 20pt 0;
-	color: #888;
+	color: var(--faint);
 	text-align: center;
 }
 
@@ -200,7 +200,7 @@
 .post-faint {
 	padding-left: 4pt;
 	padding-right: 4pt;
-	color: #bbb;
+	color: var(--faint);
 }
 
 /* Adjustments for light mode */
@@ -208,19 +208,11 @@
 	.post-username {
 		color: darkblue;
 	}
-
-	.post-faint {
-		color: #555;
-	}
 }
 
 /* Adjustments for smaller screens */
 @media (max-width: 1152px) {
 	.post {
 		margin: 16pt 2pt 16pt 2pt;
-	}
-
-	.post-body {
-		text-align: justify;
 	}
 }

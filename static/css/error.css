@@ -18,7 +18,7 @@
 
 /* Error description */
 .error-description {
-	color: #888;
+	color: var(--faint);
 	text-align: center;
 	margin: 0.25em 0;
 	font-size: 14pt;
@@ -27,4 +27,18 @@
 /* Link to the page on Threads */
 .error-original {
 	margin: 0 0 1em 0;
+}
+
+@media (max-width: 700px) {
+	.error {
+		width: 90%;
+		margin: 40pt 0 40pt 0;
+	}
+}
+
+/* A dark shadow only blurs dark text */
+@media (prefers-color-scheme: light) {
+	.error-code {
+		text-shadow: none;
+	}
 }

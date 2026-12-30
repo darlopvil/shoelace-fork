@@ -18,7 +18,7 @@
 
 /* Subtitle**/
 #home-subtitle {
-	color: #888;
+	color: var(--faint);
 	line-height: 0.25em;
 	margin: 0.25em 0;
 	font-size: 14pt;
@@ -29,5 +29,12 @@
 	.home {
 		width: 90%;
 		margin: 40pt 0 40pt 0;
+	}
+}
+
+/* A dark shadow only blurs dark text */
+@media (prefers-color-scheme: light) {
+	#home-title {
+		text-shadow: none;
 	}
 }

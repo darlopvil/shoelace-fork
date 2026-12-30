@@ -52,7 +52,7 @@
 /* Shown when there are no posts */
 .user-empty {
 	margin: 28pt;
-	color: #888;
+	color: var(--faint);
 }
 
 /* Search box over its results */
@@ -115,7 +115,7 @@ h1.user-older {
 	line-height: 0.75em;
 	margin-top: 3%;
 	margin-bottom: 0;
-	color: #bbb;
+	color: var(--faint);
 }
 
 /* User bio */
@@ -169,10 +169,5 @@ h1.user-older {
 	/* Since we can't shift hues on black objects, make the element a little more transparent instead */
 	.user-feed:hover {
 		opacity: 0.6 !important;
-	}
-
-	/* Make the user details visible */
-	.user-details {
-		color: #555;
 	}
 }

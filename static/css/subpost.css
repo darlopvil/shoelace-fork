@@ -36,11 +36,12 @@
 
 /* Opens subposts */
 .post-clickable-time {
-	color: #bbb;
+	color: inherit;
+	text-decoration: none;
 }
 
 .post-clickable-time:hover {
-	color: #ddd;
+	text-decoration: underline;
 }
 
 /* Light mode adjusments */
@@ -48,14 +49,5 @@
 	/* Lower alpha channel on background */
 	.subpost {
 		background: #00000011;
-	}
-
-	/* Opens subposts */
-	.post-clickable-time {
-		color: #555;
-	}
-
-	.post-clickable-time:hover {
-		color: #777;
 	}
 }

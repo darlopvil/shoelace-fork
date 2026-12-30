@@ -1,48 +1,37 @@
-{# Follower suffix #}
+{# Follower suffix. It's always rounded down, so that 999999 isn't shown as 1000k #}
 {% macro suffix(num) %}
-	{# Billions #}
-	{%- if (num / 1000000000) > 1 -%}
-		{{ num / 1000000000 | round(method="floor", precision=1) }}B
-	{# Hundreds of millions #}
-	{%- elif (num / 100000000) > 1 -%}
-		{{ num / 1000000 | round }}M
-	{# Millions #}
-	{%- elif (num / 1000000) > 1 -%}
+	{%- if num >= 100000000 -%}
+		{{ num / 1000000 | round(method="floor") }}M
+	{%- elif num >= 1000000 -%}
 		{{ num / 1000000 | round(method="floor", precision=1) }}M
-	{# Hundreds of thousands #}
-	{%- elif (num / 100000) > 1 -%}
-		{{ num / 1000 | round }}k
-	{# Thousands #}
-	{%- elif (num / 1000) > 1 -%}
+	{%- elif num >= 100000 -%}
+		{{ num / 1000 | round(method="floor") }}k
+	{%- elif num >= 1000 -%}
 		{{ num / 1000 | round(method="floor", precision=1) }}k
-	{# Units #}
 	{%- else -%}
 		{{ num }}
 	{%- endif -%}
 {% endmacro suffix %}
 
-{# Time suffix (for request times) #}
+{# Time suffix (for request times, in milliseconds) #}
 {% macro time_suffix(num) %}
-	{# Minutes #}
-	{%- if (num / 1000000) > 1 -%}
-		{{ num / 1000000 | round(method="floor", precision=2) }}m
-	{# Tens of seconds #}
-	{%- elif (num / 100000) > 1 -%}
-		{{ num / 1000 | round }}s
-	{# Seconds #}
-	{%- elif (num / 1000) > 1 -%}
+	{%- if num >= 1000 -%}
 		{{ num / 1000 | round(method="floor", precision=2) }}s
-	{# Milliseconds #}
 	{%- else -%}
 		{{ num }}ms
 	{%- endif -%}
-{% endmacro suffix %}
+{% endmacro time_suffix %}
+
+{# Date and time. Visitors can be anywhere, so it says which time it is #}
+{% macro time(date) %}
+	<time datetime="{{ date | date(format="%Y-%m-%dT%H:%M:%SZ") }}">{{ date | date(format="%-d %b %Y, %H:%M") }} UTC</time>
+{%- endmacro time %}
 
 {# Author and date of a post #}
 {% macro header(post, clickable) %}
 	<div class="post-header">
 		{%- if post.author.pfp -%}
-			<img class="post-pfp" src="{{post.author.pfp}}">
+			<img class="post-pfp" src="{{post.author.pfp}}" alt="">
 		{%- endif -%}
 		<a class="post-username" href="/@{{post.author.username}}">@{{post.author.username}}</a>
 		{# Add verification badge if user is verified #}
@@ -56,7 +45,7 @@
 			<a class="post-clickable-time" href="/t/{{post.code}}">
 		{%- endif -%}
 		{# What comes from another post has no date #}
-		{% if post.date %}{{ post.date | date }}{% else %}Open post{% endif %}
+		{% if post.date %}{{ self::time(date=post.date) }}{% else %}Open post{% endif %}
 		{% if clickable and post.code %}
 			</a>
 		{% endif %}
@@ -119,14 +108,14 @@
 			<p class="post-poll-option">
 				<span>{{option.text}}</span>
 				<span>{% if poll.votes %}{{ option.votes * 100 / poll.votes | round }}{% else %}0{% endif %}%</span>
-				<progress max="{% if poll.votes %}{{poll.votes}}{% else %}1{% endif %}" value="{{option.votes}}"></progress>
+				<progress aria-label="{{option.text}}" max="{% if poll.votes %}{{poll.votes}}{% else %}1{% endif %}" value="{{option.votes}}"></progress>
 			</p>
 		{%- endfor -%}
 		<p class="post-poll-total">{{ self::suffix(num=poll.votes) }} {% if poll.votes == 1 %}vote{% else %}votes{% endif %}
 		{%- if poll.ends -%}
 			<span class="base-inline-separator"> • </span>
 			{%- if poll.ends > now(timestamp=true) %}Open until {% else %}Closed on {% endif -%}
-			{{ poll.ends | date }}
+			{{ self::time(date=poll.ends) }}
 		{%- endif -%}
 		</p>
 	</div>
@@ -199,6 +188,14 @@
 	{%- endif -%}
 {% endmacro older %}
 
+{# Says what an attachment is. Threads rarely describes them, and videos have no "alt" #}
+{% macro describe(object, index, count) %}
+	{%- if object.kind == "Image" %}alt{% else %}aria-label{% endif -%}
+	="{% if object.alt %}{{object.alt}}{% elif object.kind == "Image" %}Picture{% else %}Video{% endif %}
+	{%- if not object.alt and count > 1 %} {{index}} of {{count}}{% endif %}"
+	{%- if object.alt %} title="{{object.alt}}"{% endif -%}
+{% endmacro describe %}
+
 {# Append media to post #}
 {% macro media(media, subpost) %}
 	{%- set count = media | length -%}
@@ -206,12 +203,12 @@
 		{%- for object in media -%}
 			{%- if object.kind == "Image" -%}
 				<a class="post-media-link" href="{{object.content}}">
-					<img class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}" {{ object | fit(count=count) }}
+					<img class="post-media-object" {{ self::describe(object=object, index=loop.index, count=count) }} {{ object | fit(count=count) }}
 						src="{% if subpost %}{{object.thumbnail}}{% else %}{{object.content}}{% endif %}">
 				</a>
 			{%- else -%}
 				{# Lists can have many videos, so nothing is downloaded until one is played #}
-				<video controls{% if subpost %} preload="none"{% endif %} class="post-media-object" alt="{{object.alt}}" title="{{object.alt}}"
+				<video controls{% if subpost %} preload="none"{% endif %} class="post-media-object" {{ self::describe(object=object, index=loop.index, count=count) }}
 					{{ object | fit(count=count) }} poster="{{object.thumbnail}}" src="{{object.content}}">
 				</video>
 			{%- endif -%}

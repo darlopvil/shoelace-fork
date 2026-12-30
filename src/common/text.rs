@@ -427,10 +427,70 @@ mod tests {
             ] {
                 assert!(!html.contains(markup), "{markup} in {template}");
             }
+            assert!(html.starts_with("<!DOCTYPE html>\n<html lang=\"en\">"));
             assert!(html.contains("&lt;script&gt;alert(1)&lt;"));
             assert!(html.contains("<blockquote"));
             let text = html.split_whitespace().collect::<Vec<_>>().join(" ");
             assert_eq!(text.contains("has 5 replies"), template == "post.html");
         }
+    }
+
+    // Writes what a macro of the pages returns
+    fn written(call: &str, value: serde_json::Value) -> String {
+        let mut tera = TEMPLATES.clone();
+        let page = format!("{{% import \"common/macro.html\" as macro %}}{{{{ macro::{call} }}}}");
+        tera.add_raw_template("test.html", &page).unwrap();
+        let context = tera::Context::from_value(json!({ "value": value })).unwrap();
+        tera.render("test.html", &context)
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    #[test]
+    fn numbers_are_short() {
+        for (num, expected) in [
+            (0, "0"),
+            (999, "999"),
+            (1000, "1k"),
+            (1999, "1.9k"),
+            (99_950, "99.9k"),
+            (100_000, "100k"),
+            (999_999, "999k"),
+            (1_000_000, "1M"),
+            (5_460_000, "5.4M"),
+            (100_000_000, "100M"),
+            (1_200_000_000, "1200M"),
+        ] {
+            assert_eq!(written("suffix(num=value)", json!(num)), expected);
+        }
+        for (num, expected) in [(0, "0ms"), (999, "999ms"), (1000, "1s"), (65_432, "65.43s")] {
+            assert_eq!(written("time_suffix(num=value)", json!(num)), expected);
+        }
+    }
+
+    #[test]
+    fn dates_say_the_time() {
+        assert_eq!(
+            written("time(date=value)", json!(1_781_098_890)),
+            "<time datetime=\"2026-06-10T13:41:30Z\">10 Jun 2026, 13:41 UTC</time>"
+        );
+    }
+
+    #[test]
+    fn attachments_are_described() {
+        let describe = |object| written("describe(object=value, index=2, count=3)", object);
+        assert_eq!(
+            describe(json!({ "kind": "Image", "alt": null })),
+            "alt=\"Picture 2 of 3\""
+        );
+        assert_eq!(
+            describe(json!({ "kind": "Video", "alt": null })),
+            "aria-label=\"Video 2 of 3\""
+        );
+        assert_eq!(
+            describe(json!({ "kind": "Image", "alt": "A \"cat\"" })),
+            "alt=\"A &quot;cat&quot;\" title=\"A &quot;cat&quot;\""
+        );
     }
 }

@@ -10,6 +10,7 @@
 {% endblock head %}
 
 {% block body %}
+	<h1 class="base-hidden">Search: {{request}}</h1>
 	<div class="user-search">
 		<form class="search-form" action="/search">
 			<input id="search-value" type="text" name="q" value="{{request}}" maxlength="100" placeholder="Words..." aria-label="Words">
@@ -20,7 +21,7 @@
 		</form>
 	</div>
 
-	<nav class="user-tabs">
+	<nav class="user-tabs" aria-label="Where to search">
 		<a href="/search?q={{ request | urlencode_strict }}&amp;serp_type=default"{% if not response.Search.tags %} aria-current="page"{% endif %}>Posts</a>
 		<a href="/search?q={{ request | urlencode_strict }}&amp;serp_type=tags"{% if response.Search.tags %} aria-current="page"{% endif %}>Topic</a>
 	</nav>
