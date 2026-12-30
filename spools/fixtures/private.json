@@ -1,0 +1,16 @@
+{
+  "user": {
+    "id": "315",
+    "username": "private",
+    "full_name": "Private",
+    "biography": "Pictures of cats.\nAlso at https://example.org/ana",
+    "is_verified": true,
+    "text_post_app_is_private": true,
+    "follower_count": 1000,
+    "hd_profile_pic_versions": [
+      {"url": "https://scontent.cdninstagram.com/ana_small.jpg?oe=1"},
+      {"url": "https://scontent.cdninstagram.com/ana.jpg?oe=1"}
+    ],
+    "bio_links": [{"url": "https://example.org/ana"}, {"url": "javascript:alert(1)"}]
+  }
+}

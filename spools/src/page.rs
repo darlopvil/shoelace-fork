@@ -218,38 +218,7 @@ pub(crate) mod tests {
 
     /// Builds a page with the results of some queries, as Threads does
     pub(crate) fn page(results: &[Value]) -> Page {
-        Page::read(&html(results))
-    }
-
-    fn html(results: &[Value]) -> String {
-        let results: Vec<_> = results
-            .iter()
-            .map(|data| {
-                let result = json!({ "__bbox": { "complete": true, "result": { "data": data } } });
-                json!([
-                    "RelayPrefetchedStreamCache",
-                    "next",
-                    [],
-                    ["adp_SomeRelayPreloader_1", result]
-                ])
-            })
-            .collect();
-        let data =
-            json!({ "require": [["S", "handle", null, [{ "__bbox": { "require": results } }]]] });
-        let queries = json!({ "a": [{ "expectedPreloaders": [
-            { "queryName": "OtherQuery", "queryID": "1", "variables": {} },
-            { "queryName": "TheThreadsTabQuery", "queryID": "2", "variables": { "userID": "7" } },
-        ]}]});
-
-        format!(
-            "<html><script nonce=\"AbCd1234\">x</script>\
-            <script type=\"application/json\" data-sjs>{data}</script>\
-            <script type=\"application/json\">{queries}</script>\
-            <script type=\"application/json\">broken RelayPreloader</script>\
-            <script>[\"LSD\",[],{{\"token\":\"abc\"}},1],{{\"haste_session\":\"h.1\",\
-            \"hsi\":\"99\",\"client_revision\":12,\"__spin_r\":13,\"__spin_b\":\"trunk\",\
-            \"__spin_t\":14}}</script>"
-        )
+        Page::read(&crate::fake::html(results))
     }
 
     #[test]

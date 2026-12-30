@@ -1,0 +1,93 @@
+{
+  "data": {
+    "mediaData": {
+      "edges": [
+        {
+          "node": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DAnaPost001",
+                  "user": {
+                    "username": "ana",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                    "is_verified": true
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "Pinned, so it's here again"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "node": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DAnaPost008",
+                  "user": {
+                    "username": "ana",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                    "is_verified": true
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "An older post"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "node": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DAnaPost009",
+                  "user": {
+                    "username": "ana",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                    "is_verified": true
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": ""},
+                  "like_count": 3,
+                  "text_post_app_info": {
+                    "direct_reply_count": 0,
+                    "linked_inline_media": {
+                      "user": {
+                        "username": "eva",
+                        "profile_pic_url": "https://scontent.cdninstagram.com/eva.jpg?oe=1",
+                        "is_verified": false
+                      },
+                      "permalink": "https://www.instagram.com/p/x/",
+                      "image_versions2": {
+                        "candidates": [
+                          {
+                            "url": "https://scontent.cdninstagram.com/beach.jpg?oe=1&size=large",
+                            "width": 1080,
+                            "height": 1350
+                          },
+                          {
+                            "url": "https://scontent.cdninstagram.com/beach.jpg?oe=1&size=small",
+                            "width": 720,
+                            "height": 900
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "page_info": {"end_cursor": "Q2", "has_next_page": true}
+    }
+  }
+}

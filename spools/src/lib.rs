@@ -18,6 +18,8 @@
 //! # }
 mod browser;
 mod error;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 mod media;
 mod page;
 mod post;

@@ -1,8 +1,6 @@
-use crate::error::SpoolsError;
 use crate::{
     media::{Card, Media, Poll},
     user::Author,
-    Threads,
 };
 use serde::{Deserialize, Serialize};
 
@@ -86,14 +84,4 @@ pub enum Quote {
     Post(Box<Subpost>),
     /// It was deleted, or it isn't public
     Unavailable,
-}
-
-impl Subpost {
-    /// Convert a subpost into its detailed counterpart
-    pub async fn to_post(&self) -> Result<Post, SpoolsError> {
-        let client = Threads::new()?;
-        let post = client.fetch_post(&self.code).await?;
-
-        Ok(post)
-    }
 }

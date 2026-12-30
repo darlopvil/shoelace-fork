@@ -1,5 +1,7 @@
 [workspace]
 members = ["spools"]
+# So that `cargo test` runs everything
+default-members = [".", "spools"]
 
 [package]
 name = "shoelace"
@@ -36,6 +38,9 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-log = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+spools = { path = "spools", features = ["fake"] }
 
 [build-dependencies]
 static-files = "0.2.1"

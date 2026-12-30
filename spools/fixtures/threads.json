@@ -1,0 +1,217 @@
+{
+  "mediaData": {
+    "edges": [
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost001",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Hello <b>world</b> & all\nSee https://example.org/a, @leo #Music"},
+                "like_count": 1000,
+                "text_post_app_info": {
+                  "direct_reply_count": 2,
+                  "repost_count": 1,
+                  "tag_header": {"display_name": "Cat Threads"}
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost002",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Two pictures"},
+                "like_count": 3,
+                "carousel_media": [
+                  {
+                    "image_versions2": {
+                      "candidates": [
+                        {
+                          "url": "https://scontent.cdninstagram.com/one.jpg?oe=1&size=large",
+                          "width": 1080,
+                          "height": 1350
+                        },
+                        {
+                          "url": "https://scontent.cdninstagram.com/one.jpg?oe=1&size=small",
+                          "width": 720,
+                          "height": 900
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "image_versions2": {
+                      "candidates": [
+                        {
+                          "url": "https://scontent.cdninstagram.com/two.jpg?oe=1&size=large",
+                          "width": 1080,
+                          "height": 1350
+                        },
+                        {
+                          "url": "https://scontent.cdninstagram.com/two.jpg?oe=1&size=small",
+                          "width": 720,
+                          "height": 900
+                        }
+                      ]
+                    },
+                    "accessibility_caption": "A \"cat\""
+                  }
+                ],
+                "text_post_app_info": {"direct_reply_count": 0}
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost003",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": ""},
+                "like_count": 3,
+                "image_versions2": {
+                  "candidates": [
+                    {
+                      "url": "https://scontent.cdninstagram.com/cover.jpg?oe=1&size=large",
+                      "width": 1080,
+                      "height": 1350
+                    },
+                    {
+                      "url": "https://scontent.cdninstagram.com/cover.jpg?oe=1&size=small",
+                      "width": 720,
+                      "height": 900
+                    }
+                  ]
+                },
+                "video_versions": [{"url": "https://scontent.cdninstagram.com/cat.mp4?oe=1"}],
+                "text_post_app_info": {"direct_reply_count": 0}
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost004",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Which one?"},
+                "like_count": 3,
+                "stickers": [
+                  {
+                    "poll": {
+                      "expires_at": 1781185290,
+                      "tallies": [{"text": "Cats", "count": 3}, {"text": "More cats", "count": 1}]
+                    }
+                  }
+                ],
+                "text_post_app_info": {"direct_reply_count": 0}
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost005",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": ""},
+                "like_count": 3,
+                "text_post_app_info": {
+                  "direct_reply_count": 0,
+                  "link_preview_attachment": {
+                    "raw_url": "https://example.org/news",
+                    "url": "https://l.threads.com/?u=https%3A%2F%2Fexample.org%2Fnews&e=1",
+                    "title": "News about cats",
+                    "display_url": "example.org",
+                    "image_url": "https://scontent.cdninstagram.com/news.jpg?oe=1"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost006",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Look at this"},
+                "like_count": 3,
+                "text_post_app_info": {
+                  "direct_reply_count": 0,
+                  "share_info": {
+                    "quoted_post": {
+                      "code": "DLeoPost001",
+                      "user": {
+                        "username": "leo",
+                        "profile_pic_url": "https://scontent.cdninstagram.com/leo.jpg?oe=1",
+                        "is_verified": false
+                      },
+                      "taken_at": 1781098890,
+                      "caption": {"text": "The post of leo"},
+                      "like_count": 3,
+                      "text_post_app_info": {"direct_reply_count": 0}
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "node": {"thread_items": [{"post": {"code": "DAnaPost007", "a post that": "can't be read"}}]}
+      }
+    ],
+    "page_info": {"end_cursor": "Q1/+=", "has_next_page": true}
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "searchResults": {
+    "edges": [
+      {
+        "node": {
+          "thread": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DEvaPost002",
+                  "user": {
+                    "username": "eva",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/eva.jpg?oe=1",
+                    "is_verified": false
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "Cats & dogs"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "node": {
+          "thread": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DLeoPost003",
+                  "user": {
+                    "username": "leo",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/leo.jpg?oe=1",
+                    "is_verified": false
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "Only cats"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "page_info": {"has_next_page": false}
+  }
+}

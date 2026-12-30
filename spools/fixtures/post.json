@@ -1,0 +1,158 @@
+[
+  {
+    "media": {
+      "code": "DAnaPost001",
+      "user": {
+        "username": "ana",
+        "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+        "is_verified": true
+      },
+      "taken_at": 1781098890,
+      "caption": {"text": "Hello <b>world</b> & all\nSee https://example.org/a, @leo #Music"},
+      "like_count": 1000,
+      "text_post_app_info": {"direct_reply_count": 40, "repost_count": 1, "quote_count": 2}
+    }
+  },
+  {
+    "relatedPosts": {
+      "threads": [
+        {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DEvaPost009",
+                "user": {
+                  "username": "eva",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/eva.jpg?oe=1",
+                  "is_verified": false
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Something else"},
+                "like_count": 3,
+                "text_post_app_info": {"direct_reply_count": 0}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "media": {
+      "code": null,
+      "text_post_app_info": {
+        "containing_thread": {
+          "posts": {
+            "edges": [
+              {
+                "node": {
+                  "code": "DLeoPost004",
+                  "user": {
+                    "username": "leo",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/leo.jpg?oe=1",
+                    "is_verified": false
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "The post above"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "media": {
+      "code": null,
+      "text_post_app_info": {
+        "self_thread": {
+          "posts": {
+            "edges": [
+              {
+                "node": {
+                  "code": "DAnaPost013",
+                  "user": {
+                    "username": "ana",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                    "is_verified": true
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "And another thing"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        },
+        "pinned_replies": {"edges": []},
+        "direct_replies": {
+          "edges": [
+            {
+              "node": {
+                "posts": {
+                  "edges": [
+                    {
+                      "node": {
+                        "code": "DEvaPost003",
+                        "user": {
+                          "username": "eva",
+                          "profile_pic_url": "https://scontent.cdninstagram.com/eva.jpg?oe=1",
+                          "is_verified": false
+                        },
+                        "taken_at": 1781098890,
+                        "caption": {"text": "A reply"},
+                        "like_count": 3,
+                        "text_post_app_info": {"direct_reply_count": 0}
+                      }
+                    },
+                    {
+                      "node": {
+                        "code": "DAnaPost014",
+                        "user": {
+                          "username": "ana",
+                          "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                          "is_verified": true
+                        },
+                        "taken_at": 1781098890,
+                        "caption": {"text": "An answer to the reply"},
+                        "like_count": 3,
+                        "text_post_app_info": {"direct_reply_count": 0}
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "node": {
+                "posts": {
+                  "edges": [
+                    {
+                      "node": {
+                        "code": "DLeoPost005",
+                        "user": {
+                          "username": "leo",
+                          "profile_pic_url": "https://scontent.cdninstagram.com/leo.jpg?oe=1",
+                          "is_verified": false
+                        },
+                        "taken_at": 1781098890,
+                        "caption": {"text": "Another reply"},
+                        "like_count": 3,
+                        "text_post_app_info": {"direct_reply_count": 0}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "page_info": {"has_next_page": true}
+        }
+      }
+    }
+  }
+]

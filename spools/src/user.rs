@@ -1,4 +1,4 @@
-use crate::{error::SpoolsError, post::Subpost, Threads};
+use crate::post::Subpost;
 use serde::{Deserialize, Serialize};
 
 /// User information and statistics
@@ -14,7 +14,7 @@ pub struct User {
     pub followers: u64,
     pub links: Vec<String>,
     pub posts: Vec<Subpost>,
-    /// Where older posts begin, if there are any. See [`Threads::fetch_older`]
+    /// Where older posts begin, if there are any. See [`fetch_older`](crate::Threads::fetch_older)
     pub next: Option<String>,
 }
 
@@ -56,14 +56,4 @@ pub struct Author {
     pub username: String,
     pub pfp: String,
     pub verified: bool,
-}
-
-impl Author {
-    /// Convert author into its detailed counterpart
-    pub async fn to_user(&self) -> Result<User, SpoolsError> {
-        let client = Threads::new()?;
-        let user = client.fetch_user(&self.username).await?;
-
-        Ok(user)
-    }
 }

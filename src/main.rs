@@ -17,7 +17,7 @@ mod test;
 
 // Main application begins here
 use crate::common::{
-    config::{Backends, Settings, Tls},
+    config::{Backends, Endpoint, Settings, Tls},
     head::head,
     headers,
     health::{health, Health},
@@ -90,6 +90,51 @@ lazy_static! {
             }
         }
     };
+}
+
+// Everything that this instance serves
+pub(crate) fn routes(endpoint: &Endpoint) -> impl FnOnce(&mut web::ServiceConfig) {
+    let Endpoint { frontend, api, rss } = *endpoint;
+
+    move |app| {
+        /* Set 404 page to be the default page shown if no routes are provided.
+        If the frontend is displayed, these will be replaced by a plaintext version.*/
+        app.default_service(web::to(move |req| common::error::not_found(req, frontend)))
+            .route("/health", web::get().to(health))
+            .route("/robots.txt", web::get().to(headers::robots))
+            .service(web::scope("/proxy").service(proxy::serve));
+
+        // Frontend
+        if frontend {
+            // Loads static files
+            let generated = generate();
+
+            // Adds services to app
+            app.service(ResourceFiles::new("/static", generated))
+                .service(front::user)
+                .service(front::profile_tab)
+                .service(front::post)
+                .service(front::home)
+                .service(front::find)
+                .service(front::search);
+        }
+
+        // API
+        if api {
+            app.service(
+                web::scope("/api")
+                    .service(api::post)
+                    .service(api::user)
+                    .service(api::profile_tab)
+                    .service(api::search),
+            );
+        }
+
+        // RSS
+        if rss {
+            app.service(web::scope("/rss").service(rss::user));
+        }
+    }
 }
 
 // Web server
@@ -195,56 +240,13 @@ async fn main() -> std::io::Result<()> {
 
     // Configures web server
     let mut server = HttpServer::new(move || {
-        // Defines app base
-        let mut app = App::new()
+        App::new()
             .wrap_fn(head)
             .wrap(headers::security(data.proxy, &data.base_url))
             // Start web request logger
             .wrap(log::requests(&config.logging))
             .app_data(data.clone())
-            /* Set 404 page to be the default page shown if no routes are provided.
-            If the frontend is displayed, these will be replaced by a plaintext version.*/
-            .default_service(web::to(move |req| {
-                common::error::not_found(req, config.endpoint.frontend)
-            }))
-            .route("/health", web::get().to(health))
-            .route("/robots.txt", web::get().to(headers::robots))
-            .service(web::scope("/proxy").service(proxy::serve));
-
-        // Frontend
-        if config.endpoint.frontend {
-            // Loads static files
-            let generated = generate();
-
-            // Adds services to app
-            app = app
-                .service(ResourceFiles::new("/static", generated))
-                .service(front::user)
-                .service(front::profile_tab)
-                .service(front::post)
-                .service(front::home)
-                .service(front::find)
-                .service(front::search);
-        }
-
-        // API
-        if config.endpoint.api {
-            app = app.service(
-                web::scope("/api")
-                    .service(api::post)
-                    .service(api::user)
-                    .service(api::profile_tab)
-                    .service(api::search),
-            );
-        }
-
-        // RSS
-        if config.endpoint.rss {
-            app = app.service(web::scope("/rss").service(rss::user))
-        }
-
-        // Returns app definition
-        app
+            .configure(routes(&config.endpoint))
     });
 
     // Checks if there's any TLS settings

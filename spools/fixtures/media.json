@@ -1,0 +1,61 @@
+{
+  "mediaData": {
+    "edges": [
+      {
+        "node": {
+          "thread_items": [
+            {
+              "post": {
+                "code": "DAnaPost002",
+                "user": {
+                  "username": "ana",
+                  "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                  "is_verified": true
+                },
+                "taken_at": 1781098890,
+                "caption": {"text": "Two pictures"},
+                "like_count": 3,
+                "carousel_media": [
+                  {
+                    "image_versions2": {
+                      "candidates": [
+                        {
+                          "url": "https://scontent.cdninstagram.com/one.jpg?oe=1&size=large",
+                          "width": 1080,
+                          "height": 1350
+                        },
+                        {
+                          "url": "https://scontent.cdninstagram.com/one.jpg?oe=1&size=small",
+                          "width": 720,
+                          "height": 900
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "image_versions2": {
+                      "candidates": [
+                        {
+                          "url": "https://scontent.cdninstagram.com/two.jpg?oe=1&size=large",
+                          "width": 1080,
+                          "height": 1350
+                        },
+                        {
+                          "url": "https://scontent.cdninstagram.com/two.jpg?oe=1&size=small",
+                          "width": 720,
+                          "height": 900
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "text_post_app_info": {"direct_reply_count": 0}
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "page_info": {"end_cursor": null, "has_next_page": false}
+  }
+}

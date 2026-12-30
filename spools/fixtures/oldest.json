@@ -1,0 +1,29 @@
+{
+  "data": {
+    "mediaData": {
+      "edges": [
+        {
+          "node": {
+            "thread_items": [
+              {
+                "post": {
+                  "code": "DAnaPost010",
+                  "user": {
+                    "username": "ana",
+                    "profile_pic_url": "https://scontent.cdninstagram.com/ana.jpg?oe=1",
+                    "is_verified": true
+                  },
+                  "taken_at": 1781098890,
+                  "caption": {"text": "The first post"},
+                  "like_count": 3,
+                  "text_post_app_info": {"direct_reply_count": 0}
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "page_info": {"end_cursor": null, "has_next_page": false}
+    }
+  }
+}

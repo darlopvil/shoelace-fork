@@ -40,7 +40,7 @@ pub(crate) struct Tls {
 }
 
 // Endpoint settings
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Endpoint {
     pub(crate) frontend: bool,
     pub(crate) api: bool,
