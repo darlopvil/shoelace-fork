@@ -18,7 +18,9 @@ mod test;
 // Main application begins here
 use crate::common::{
     config::{Backends, Settings, Tls},
+    head::head,
     headers,
+    health::{health, Health},
     limit::Limiter,
     log,
 };
@@ -48,6 +50,7 @@ pub(crate) struct ShoelaceData {
     pub(crate) max_age: Duration,
     pub(crate) queries: Limiter,
     pub(crate) files: Limiter,
+    pub(crate) health: Health,
     // Every visit shares the same client, and with it its open connections
     pub(crate) threads: Threads,
 }
@@ -169,6 +172,7 @@ async fn main() -> std::io::Result<()> {
             config.limits.files,
             f64::from(config.limits.files_per_minute) / 60.0,
         ),
+        health: Health::default(),
         threads: Threads::with_options(config.threads)
             .map_err(|err| io::Error::new(ErrorKind::InvalidInput, err))?,
     });
@@ -193,6 +197,7 @@ async fn main() -> std::io::Result<()> {
     let mut server = HttpServer::new(move || {
         // Defines app base
         let mut app = App::new()
+            .wrap_fn(head)
             .wrap(headers::security(data.proxy, &data.base_url))
             // Start web request logger
             .wrap(log::requests(&config.logging))
@@ -202,6 +207,7 @@ async fn main() -> std::io::Result<()> {
             .default_service(web::to(move |req| {
                 common::error::not_found(req, config.endpoint.frontend)
             }))
+            .route("/health", web::get().to(health))
             .route("/robots.txt", web::get().to(headers::robots))
             .service(web::scope("/proxy").service(proxy::serve));
 

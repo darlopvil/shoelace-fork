@@ -87,12 +87,13 @@ pub(crate) async fn user(
     };
 
     // Fetch user
+    let key = format!("{}{}", user.to_lowercase(), tab.path());
     let fetched = USERS
         .get(
-            &format!("{}{}", user.to_lowercase(), tab.path()),
+            &key,
             store.max_age,
             || store.queries.spend(client, cost),
-            || store.threads.fetch_tab(&user, tab),
+            || (store.health.profiles).watch(&key, store.threads.fetch_tab(&user, tab)),
         )
         .await?;
     let mut resp = User::clone(&fetched);
@@ -133,7 +134,7 @@ pub(crate) async fn older(
             &format!("{} {cursor}", user.to_lowercase()),
             store.max_age,
             || store.queries.spend(client, cost),
-            || store.threads.fetch_older(&user, &cursor),
+            || (store.health.profiles).watch(&user, store.threads.fetch_older(&user, &cursor)),
         )
         .await?;
     let mut resp = Feed::clone(&fetched);
@@ -160,7 +161,7 @@ pub(crate) async fn search(
             &format!("{kind:?} {}", query.trim().to_lowercase()),
             store.max_age,
             || store.queries.spend(client, SEARCH_COST),
-            || store.threads.search(query, kind),
+            || (store.health.searches).watch(query, store.threads.search(query, kind)),
         )
         .await?;
     let mut resp = Feed::clone(&fetched);
@@ -187,7 +188,7 @@ pub(crate) async fn post(
             &post,
             store.max_age,
             || store.queries.spend(client, POST_COST),
-            || store.threads.fetch_post(&post),
+            || (store.health.posts).watch(&post, store.threads.fetch_post(&post)),
         )
         .await?;
     let mut resp = Post::clone(&fetched);

@@ -221,7 +221,11 @@ pub(crate) async fn serve(
         .spend(client, 1)
         .map_err(Error::TooManyRequests)?;
 
-    stream(&data.threads, url, range(&req)).await
+    let file = url.path().to_string();
+    let answer = stream(&data.threads, url, range(&req)).await;
+    data.health.media.note_file(&file, &answer);
+
+    answer
 }
 
 #[cfg(test)]

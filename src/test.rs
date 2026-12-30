@@ -13,6 +13,7 @@ pub(crate) fn data(proxy: bool) -> ShoelaceData {
         max_age: Duration::ZERO,
         queries: Limiter::new(0, 0.0),
         files: Limiter::new(0, 0.0),
+        health: Default::default(),
         threads: Threads::new().unwrap(),
     }
 }
