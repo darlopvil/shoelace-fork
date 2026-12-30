@@ -202,6 +202,7 @@ async fn main() -> std::io::Result<()> {
             .default_service(web::to(move |req| {
                 common::error::not_found(req, config.endpoint.frontend)
             }))
+            .route("/robots.txt", web::get().to(headers::robots))
             .service(web::scope("/proxy").service(proxy::serve));
 
         // Frontend
