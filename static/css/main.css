@@ -73,6 +73,8 @@ a:hover {
 
 /* Among text, the color isn't enough to tell them apart */
 h1 a,
+li a,
+footer a,
 p a {
 	text-decoration: underline;
 	text-decoration-thickness: 1px;

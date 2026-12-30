@@ -45,7 +45,6 @@ use tracing_subscriber::{fmt::Layer, prelude::*, EnvFilter, Registry};
 pub(crate) struct ShoelaceData {
     pub(crate) proxy: bool,
     pub(crate) base_url: String,
-    pub(crate) rev: String,
     pub(crate) rss: bool,
     pub(crate) max_age: Duration,
     pub(crate) queries: Limiter,
@@ -54,6 +53,13 @@ pub(crate) struct ShoelaceData {
     // Every visit shares the same client, and with it its open connections
     pub(crate) threads: Threads,
 }
+
+// Commit that this was built from, or the version that the fork started from if it isn't known, as in
+// the Docker image
+pub(crate) const REVISION: &str = git_version!(
+    args = ["--always", "--dirty=-dirty", "--exclude=*"],
+    fallback = concat!("v", env!("CARGO_PKG_VERSION"), "-fork")
+);
 
 // Bundle in folders on compile time
 pub(crate) static TEMPLATES_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/templates");
@@ -115,6 +121,7 @@ pub(crate) fn routes(endpoint: &Endpoint) -> impl FnOnce(&mut web::ServiceConfig
                 .service(front::profile_tab)
                 .service(front::post)
                 .service(front::home)
+                .service(front::about)
                 .service(front::find)
                 .service(front::search);
         }
@@ -182,17 +189,10 @@ async fn main() -> std::io::Result<()> {
     // Adapt logs from `log` crate into tracing logs
     LogTracer::init().map_err(|err| io::Error::new(ErrorKind::Other, err))?;
 
-    // Fetch revision
-    let rev = git_version!(
-        args = ["--always", "--dirty=-dirty"],
-        fallback = format!("v{}", env!("CARGO_PKG_VERSION"))
-    )
-    .to_string();
-
     // Startup message
     info!(
-        "👟 Shoelace {} | PID: {} | https://sr.ht/~nixgoat/shoelace",
-        &rev,
+        "👟 Shoelace {} | PID: {} | https://github.com/darlopvil/shoelace-fork",
+        REVISION,
         id()
     );
 
@@ -202,8 +202,6 @@ async fn main() -> std::io::Result<()> {
         proxy: config.proxy.backend != Backends::None,
         // Base URL
         base_url: config.server.base_url.clone(),
-        // Git/Cargo revision
-        rev,
         // RSS enabled (for displaying button in FE)
         rss: config.endpoint.rss,
         // How long to remember profiles and posts

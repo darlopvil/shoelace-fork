@@ -1,0 +1,56 @@
+{% extends "common/base.html" %}
+
+{% block title %}About{% endblock title %}
+
+{% block head %}
+	<link rel="stylesheet" href="/static/css/about.css">
+{% endblock head %}
+
+{% block body %}
+<div class="about">
+	<h1>About</h1>
+	<p>Shoelace shows <a href="https://www.threads.com" target="_blank" rel="noreferrer">Threads</a> without an account and without JavaScript.
+	{%- if proxy %} Everything goes through this site, pictures and videos included, so Threads doesn't know who is reading.{% endif %}</p>
+	<p>This is a fork of <a href="https://sr.ht/~nixgoat/shoelace" target="_blank" rel="noopener">Shoelace</a> 0.2.2, by Lux Aliaga. It isn't the original program: it has been modified since December 2026, and these are the changes.</p>
+
+	<h2>What's new</h2>
+	<ul>
+		<li>Search, hashtags and topics.</li>
+		<li>Replies, media and reposts of a profile, and its older posts.</li>
+		<li>Polls, link previews, reposts, posts shared from Instagram, and more counters.</li>
+		<li>Longer conversations, with the replies to each reply.</li>
+		<li>Feeds with everything that a post has.</li>
+		<li>The same addresses as Threads: change the domain of a link, or paste it in the search box.</li>
+	</ul>
+
+	<h2>What's fixed</h2>
+	<ul>
+		<li>Posts, bios and links can't put scripts in a page anymore.</li>
+		<li>A single odd post doesn't take down a whole profile.</li>
+		<li>Links and mentions work whatever is next to them.</li>
+		<li>Errors say what happened, and lead to the original page.</li>
+		<li>Pages work better with a keyboard, a screen reader or a small screen.</li>
+	</ul>
+
+	<h2>Under the hood</h2>
+	<ul>
+		<li>It reads the pages that Threads gives to a browser without an account, and its requests look like the ones of Firefox.</li>
+		<li>It remembers what it has just read, and limits each visitor, to ask Threads for as little as possible.</li>
+		<li>Pictures and videos are sent as they arrive, instead of being kept in memory.</li>
+	</ul>
+
+	<h2>What it can't show</h2>
+	<p>Threads hides some things from whoever has no account: private profiles, part of the replies, all but the first results of a search, and the older posts of every tab but the first one.</p>
+
+	<h2>Source code and license</h2>
+	<p>The code is <a href="https://github.com/darlopvil/shoelace-fork" target="_blank" rel="noopener">on GitHub</a>
+	{%- set commit = rev | trim_end_matches(pat="-dirty") -%}
+	{%- if commit is matching("^[0-9a-f]{7,40}$") -%}
+		, and this site runs <a href="https://github.com/darlopvil/shoelace-fork/commit/{{ commit }}" target="_blank" rel="noopener">{{ commit }}</a>{% if commit != rev %} with some changes{% endif %}
+	{%- endif -%}
+	. It's free software under the <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GNU General Public License</a>, version 3 or later: you can share it and change it under the same license. It comes with no warranty.</p>
+	<p>The part that talks to Threads is a modified copy of <a href="https://git.sr.ht/~nixgoat/spools" target="_blank" rel="noopener">spools</a>, by Lux Aliaga and aoife cassidy, under the GNU Lesser General Public License, version 3 or later.</p>
+	<p>You can <a href="https://liberapay.com/nixgoat" target="_blank" rel="noopener">donate to the author of the original</a>.</p>
+	<p>Neither project has anything to do with Threads or Meta.</p>
+</div>
+{% endblock body %}

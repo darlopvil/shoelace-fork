@@ -25,7 +25,6 @@ fn with_threads(proxy: bool, options: Options) -> ShoelaceData {
     ShoelaceData {
         proxy,
         base_url: String::new(),
-        rev: String::new(),
         rss: false,
         max_age: Duration::ZERO,
         queries: Limiter::new(0, 0.0),
@@ -140,6 +139,13 @@ async fn pages_show_what_threads_says() {
         ("/search?q=cats", &["Cats &amp; dogs", "Only cats"]),
         ("/search?q=nothing", &["Threads found nothing"]),
         ("/", &["an alternative frontend for Threads"]),
+        (
+            "/about",
+            &[
+                "modified since December 2026",
+                "Threads doesn't know who is reading",
+            ],
+        ),
     ] {
         let page = &open(&[path]).await[0];
         let html = page.text();
@@ -147,6 +153,14 @@ async fn pages_show_what_threads_says() {
         assert!(page.kind.starts_with("text/html"), "{path}");
         for text in expected {
             assert!(html.contains(text), "{text} in {path}");
+        }
+
+        // Whoever uses it can find this code, and the original
+        for link in [
+            "https://github.com/darlopvil/shoelace-fork",
+            "https://sr.ht/~nixgoat/shoelace",
+        ] {
+            assert!(html.contains(&format!("<a href=\"{link}\"")), "{path}");
         }
 
         // The visitor never contacts Threads

@@ -411,7 +411,7 @@ mod tests {
             ("post.html", json!({ "Post": post })),
         ] {
             let context = tera::Context::from_value(json!({
-                "request": hostile, "response": response, "time": 1, "rev": "x",
+                "request": hostile, "response": response, "time": 1,
                 "base_url": "https://shoelace.example", "rss": true, "tab": "replies",
             }))
             .unwrap();

@@ -1,6 +1,6 @@
 use crate::{
     common::{address, error::ErrorPage, limit::Client},
-    req, Error, ShoelaceData, TEMPLATES,
+    req, Error, ShoelaceData, REVISION, TEMPLATES,
 };
 use actix_web::{
     get,
@@ -33,7 +33,6 @@ struct Response {
     tab: Tab,
     response: ResponseTypes,
     time: u128,
-    rev: String,
     base_url: String,
     rss: bool,
 }
@@ -83,9 +82,22 @@ fn time_log() -> Result<u128, SystemTimeError> {
 #[get("/")]
 async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
     let mut context = Context::new();
-    context.insert("rev", &store.rev);
     context.insert("base_url", &store.base_url);
     let resp = TEMPLATES.render("home.html", &context)?;
+
+    Ok(HttpResponse::Ok()
+        .insert_header(ContentType::html())
+        .body(resp))
+}
+
+// What this is, and how it's different from the original
+#[get("/about")]
+async fn about(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
+    let mut context = Context::new();
+    context.insert("rev", REVISION);
+    context.insert("proxy", &store.proxy);
+    context.insert("base_url", &store.base_url);
+    let resp = TEMPLATES.render("about.html", &context)?;
 
     Ok(HttpResponse::Ok()
         .insert_header(ContentType::html())
@@ -118,7 +130,6 @@ async fn search(
             tags: kind == SearchKind::Tags,
         },
         time: time_log()? - start_time,
-        rev: store.rev.clone(),
         base_url: store.base_url.clone(),
         rss: store.rss,
     };
@@ -151,7 +162,6 @@ async fn profile_tab(
         tab,
         response: ResponseTypes::User(response),
         time: time_log()? - start_time,
-        rev: store.rev.clone(),
         base_url: store.base_url.clone(),
         rss: store.rss,
     };
@@ -203,7 +213,6 @@ async fn user(
         tab: Tab::Threads,
         response,
         time: response_time,
-        rev: store.rev.clone(),
         base_url: store.base_url.clone(),
         rss: store.rss,
     };
@@ -244,7 +253,6 @@ async fn post(
         tab: Tab::Threads,
         response: ResponseTypes::Post(req.into()),
         time: total_time,
-        rev: store.rev.clone(),
         base_url: store.base_url.clone(),
         rss: store.rss,
     };

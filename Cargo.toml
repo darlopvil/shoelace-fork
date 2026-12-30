@@ -8,7 +8,7 @@ name = "shoelace"
 version = "0.2.2"
 edition = "2021"
 authors = ["Lux Aliaga <lux@nixgoat.me>"]
-repository = "https://git.sr.ht/~nixgoat/shoelace"
+repository = "https://github.com/darlopvil/shoelace-fork"
 license = "GPL-3.0-or-later"
 build = "build.rs"
 

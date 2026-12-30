@@ -1,0 +1,31 @@
+/* Text to read, unlike the other pages */
+.about {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 720px;
+	padding: 16pt 24pt 20pt 24pt;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.about h1 {
+	margin: 0;
+}
+
+.about h2 {
+	margin: 20pt 0 0 0;
+	font-size: 14pt;
+}
+
+.about p,
+.about ul {
+	margin: 6pt 0;
+}
+
+.about ul {
+	padding-left: 16pt;
+}
+
+.about li {
+	margin: 3pt 0;
+}

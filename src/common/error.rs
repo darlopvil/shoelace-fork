@@ -9,7 +9,6 @@ use actix_web::{
     },
     HttpRequest, HttpResponse, HttpResponseBuilder,
 };
-use git_version::git_version;
 use serde::Serialize;
 use serde_json::json;
 use spools::SpoolsError;
@@ -122,7 +121,6 @@ struct ErrorResponse<'a> {
     status_code: u16,
     error: String,
     original: Option<&'a str>,
-    rev: String,
 }
 
 impl ResponseError for ErrorPage {
@@ -136,12 +134,6 @@ impl ResponseError for ErrorPage {
             status_code: self.status_code().as_u16(),
             error: self.to_string(),
             original: self.original.as_deref(),
-            // Needs to be redefined, since in this scope we can't read application data
-            rev: git_version!(
-                args = ["--always", "--dirty=-dirty"],
-                fallback = format!("v{}", env!("CARGO_PKG_VERSION"))
-            )
-            .to_string(),
         };
         let page = Context::from_serialize(contents)
             .and_then(|context| crate::TEMPLATES.render("common/error.html", &context));
