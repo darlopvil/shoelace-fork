@@ -59,6 +59,7 @@ every tab but the first one.
 - Security headers, `robots.txt`, and logs that don't say what was visited.
 - It builds from this repository, without Nix or Redis, and the tests don't
   contact Threads.
+- No built-in TLS. A reverse proxy takes care of it.
 
 ## Running it
 

@@ -6,14 +6,6 @@ port=8080
 # Instance URL. Needed for accurate proxied media locations in API
 base_url="https://example.com"
 
-[server.tls]
-# Enable TLS support
-enabled=false
-# Path for certificate chain, in PEM format
-cert="cert.pem"
-# Path for key file, in PEM format
-key="key.pem"
-
 [endpoint]
 # Toggle the frontend
 frontend=true

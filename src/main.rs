@@ -17,7 +17,7 @@ mod test;
 
 // Main application begins here
 use crate::common::{
-    config::{Backends, Endpoint, Settings, Tls},
+    config::{Backends, Endpoint, Settings},
     head::head,
     headers,
     health::{health, Health},
@@ -31,7 +31,7 @@ use include_dir::{include_dir, Dir};
 use spools::Threads;
 use std::{
     fs::File,
-    io::{self, BufReader, ErrorKind},
+    io::{self, ErrorKind},
     process::id,
     sync::Mutex,
     time::Duration,
@@ -154,21 +154,17 @@ async fn main() -> std::io::Result<()> {
     // Create log filter, in order to exclude Actix's verbose logs, due to many of them being too verbose to be useful.
     let filter = EnvFilter::builder()
         .from_env()
-        .map_err(|err| io::Error::new(ErrorKind::Other, err))?
-        .add_directive(
-            "none"
-                .parse()
-                .map_err(|err| io::Error::new(ErrorKind::Other, err))?,
-        )
+        .map_err(io::Error::other)?
+        .add_directive("none".parse().map_err(io::Error::other)?)
         .add_directive(
             format!("shoelace={}", config.logging.level)
                 .parse()
-                .map_err(|err| io::Error::new(ErrorKind::Other, err))?,
+                .map_err(io::Error::other)?,
         )
         .add_directive(
             format!("spools={}", config.logging.level)
                 .parse()
-                .map_err(|err| io::Error::new(ErrorKind::Other, err))?,
+                .map_err(io::Error::other)?,
         );
 
     // Initialize logging registry
@@ -187,7 +183,7 @@ async fn main() -> std::io::Result<()> {
     tracing::subscriber::set_global_default(registry).unwrap();
 
     // Adapt logs from `log` crate into tracing logs
-    LogTracer::init().map_err(|err| io::Error::new(ErrorKind::Other, err))?;
+    LogTracer::init().map_err(io::Error::other)?;
 
     // Startup message
     info!(
@@ -237,7 +233,7 @@ async fn main() -> std::io::Result<()> {
     }
 
     // Configures web server
-    let mut server = HttpServer::new(move || {
+    let server = HttpServer::new(move || {
         App::new()
             .wrap_fn(head)
             .wrap(headers::security(data.proxy, &data.base_url))
@@ -245,57 +241,8 @@ async fn main() -> std::io::Result<()> {
             .wrap(log::requests(&config.logging))
             .app_data(data.clone())
             .configure(routes(&config.endpoint))
-    });
-
-    // Checks if there's any TLS settings
-    let tls_params = match config.server.tls {
-        Some(opt) => opt,
-        None => Tls {
-            enabled: false,
-            cert: String::new(),
-            key: String::new(),
-        },
-    };
-
-    // TLS
-    if tls_params.enabled {
-        // Loads certificate chain file
-        let mut certs_file = BufReader::new(File::open(tls_params.cert)?);
-
-        // Loads key file
-        let mut key_file = BufReader::new(File::open(tls_params.key)?);
-
-        // Loads certificates
-        let tls_certs = rustls_pemfile::certs(&mut certs_file).collect::<Result<Vec<_>, _>>()?;
-
-        // Loads key
-        let tls_key = match rustls_pemfile::pkcs8_private_keys(&mut key_file).next() {
-            Some(key) => key?,
-            None => return Err(io::Error::new(ErrorKind::InvalidInput, "Not a key file")),
-        };
-
-        // Configures server using provided files
-        let tls_config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(tls_certs, rustls::pki_types::PrivateKeyDer::Pkcs8(tls_key))
-            .map_err(|err| {
-                io::Error::new(
-                    ErrorKind::InvalidData,
-                    format!("Could not configure TLS server: {}", err),
-                )
-            })?;
-
-        // Binds server with TLS
-        server = server.bind_rustls_0_23(
-            (config.server.listen.clone(), config.server.port),
-            tls_config,
-        )?;
-
-        info!("TLS has been enabled");
-    } else {
-        // Binds server without TLS
-        server = server.bind((config.server.listen.clone(), config.server.port))?;
-    }
+    })
+    .bind((config.server.listen.clone(), config.server.port))?;
 
     // Now that everything is configured, notify the admin the server is up!
     info!(

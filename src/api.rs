@@ -12,7 +12,7 @@ use spools::Tab;
 
 // User API endpoint
 #[get("/user/{user}")]
-async fn user(
+pub(crate) async fn user(
     path: web::Path<String>,
     older: web::Query<Older>,
     client: Client,
@@ -38,7 +38,7 @@ async fn user(
 
 // User API endpoint, for the other tabs
 #[get("/user/{user}/{tab:replies|media|reposts}")]
-async fn profile_tab(
+pub(crate) async fn profile_tab(
     path: web::Path<(String, Tab)>,
     client: Client,
     store: Data<ShoelaceData>,
@@ -53,7 +53,7 @@ async fn profile_tab(
 
 // Search API endpoint
 #[get("/search")]
-async fn search(
+pub(crate) async fn search(
     request: web::Query<Search>,
     client: Client,
     store: Data<ShoelaceData>,
@@ -66,7 +66,7 @@ async fn search(
 
 // Post API endpoint
 #[get("/post/{post}")]
-async fn post(
+pub(crate) async fn post(
     path: web::Path<String>,
     client: Client,
     store: Data<ShoelaceData>,

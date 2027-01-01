@@ -28,15 +28,6 @@ pub(crate) struct Server {
     pub(crate) listen: String,
     pub(crate) port: u16,
     pub(crate) base_url: String,
-    pub(crate) tls: Option<Tls>,
-}
-
-// TLS settings
-#[derive(Debug, Deserialize)]
-pub(crate) struct Tls {
-    pub(crate) enabled: bool,
-    pub(crate) cert: String,
-    pub(crate) key: String,
 }
 
 // Endpoint settings
@@ -105,9 +96,6 @@ impl Settings {
             .set_default("server.listen", "0.0.0.0")?
             .set_default("server.port", "8080")?
             .set_default("server.base_url", "http://localhost:8080")?
-            .set_default("server.tls.enabled", false)?
-            .set_default("server.tls.cert", "")?
-            .set_default("server.tls.key", "")?
             .set_default("endpoint.frontend", true)?
             .set_default("endpoint.api", true)?
             .set_default("endpoint.rss", true)?

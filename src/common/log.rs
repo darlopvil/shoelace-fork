@@ -67,7 +67,7 @@ mod tests {
             ("/", "/"),
             ("/@zuck", "/@{user}"),
             ("/@zuck?after=zuck", "/@{user}"),
-            ("/%40zuck", "(no such page)"),
+            ("/%40zuck", "/@{user}"),
             ("/@zuck/media", "/@{user}/{tab:replies|media|reposts}"),
             ("/t/zuck", "/t/{post}"),
             ("/search?q=zuck", "/search"),

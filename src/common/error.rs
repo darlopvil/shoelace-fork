@@ -14,7 +14,6 @@ use serde_json::json;
 use spools::SpoolsError;
 use tera::Context;
 use thiserror::Error;
-use tracing_log::log::SetLoggerError;
 
 // Seconds to wait when Threads doesn't say it. The cache leaves it alone for ten minutes
 const RATE_LIMITED: u64 = 600;
@@ -28,8 +27,6 @@ pub(crate) enum Error {
     Template(#[from] tera::Error),
     #[error("Something went wrong in this instance: {0}")]
     Time(#[from] SystemTimeError),
-    #[error("Something went wrong in this instance: {0}")]
-    Logger(#[from] SetLoggerError),
     #[error("There's nothing here")]
     NotFound,
     #[error("You have opened too many new pages. Try again in {0} seconds")]

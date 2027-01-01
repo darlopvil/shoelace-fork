@@ -80,7 +80,7 @@ fn time_log() -> Result<u128, SystemTimeError> {
 
 // Landing page
 #[get("/")]
-async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
+pub(crate) async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
     let mut context = Context::new();
     context.insert("base_url", &store.base_url);
     let resp = TEMPLATES.render("home.html", &context)?;
@@ -92,7 +92,7 @@ async fn home(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
 
 // What this is, and how it's different from the original
 #[get("/about")]
-async fn about(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
+pub(crate) async fn about(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
     let mut context = Context::new();
     context.insert("rev", REVISION);
     context.insert("proxy", &store.proxy);
@@ -106,7 +106,7 @@ async fn about(store: Data<ShoelaceData>) -> Result<HttpResponse, ErrorPage> {
 
 // Search frontend
 #[get("/search")]
-async fn search(
+pub(crate) async fn search(
     request: web::Query<Search>,
     client: Client,
     store: Data<ShoelaceData>,
@@ -142,7 +142,7 @@ async fn search(
 
 // User frontend, for the other tabs
 #[get("/@{user}/{tab:replies|media|reposts}")]
-async fn profile_tab(
+pub(crate) async fn profile_tab(
     path: web::Path<(String, Tab)>,
     client: Client,
     store: Data<ShoelaceData>,
@@ -174,7 +174,7 @@ async fn profile_tab(
 
 // User frontend
 #[get("/@{user}")]
-async fn user(
+pub(crate) async fn user(
     user: web::Path<String>,
     older: web::Query<Older>,
     client: Client,
@@ -227,7 +227,7 @@ async fn user(
 
 // Post frontend
 #[get("/t/{post}")]
-async fn post(
+pub(crate) async fn post(
     post: web::Path<String>,
     client: Client,
     store: Data<ShoelaceData>,
@@ -267,7 +267,7 @@ async fn post(
 
 // Takes visitors from the search box to what they are looking for
 #[get("/find")]
-async fn find(
+pub(crate) async fn find(
     request: web::Query<Find>,
     store: Data<ShoelaceData>,
 ) -> Result<impl Responder, ErrorPage> {
