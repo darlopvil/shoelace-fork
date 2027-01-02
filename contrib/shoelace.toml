@@ -40,7 +40,8 @@ files_per_minute=300
 
 [threads]
 # Address of the sidecar, which gives the requests the connection of Firefox. Without it, Threads can
-# tell that they don't come from a browser. Comment it out to do without it.
+# tell that they don't come from a browser. Shoelace doesn't start until this is set. Leave it empty to
+# do without the sidecar.
 sidecar="http://shoelace-sidecar:35358/fetch"
 # Which Firefox to be. Its version should be close to the one of the sidecar.
 user_agent="Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"

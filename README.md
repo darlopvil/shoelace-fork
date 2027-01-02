@@ -103,7 +103,7 @@ The settings that matter most:
 | `proxy.backend` | `none` makes visitors load media from Threads, which will know who they are |
 | `cache.minutes` | How long to remember what Threads said |
 | `limits.*` | How much each visitor can ask for. The local network has no limits |
-| `threads.sidecar` | Address of the sidecar |
+| `threads.sidecar` | Address of the sidecar. It has to be set, and an empty one turns it off |
 | `logging.log_ips`, `log_paths` | Both are off, so the logs don't say who visited what |
 
 ### The sidecar

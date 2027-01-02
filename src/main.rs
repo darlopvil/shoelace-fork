@@ -192,6 +192,13 @@ async fn main() -> std::io::Result<()> {
         id()
     );
 
+    // An empty address turns it off
+    if config.threads.sidecar.as_deref() == Some("") {
+        warn!(
+            "Requests go without the sidecar. Threads can tell that they don't come from a browser"
+        );
+    }
+
     // Assigns application data
     let data = web::Data::new(ShoelaceData {
         // Whether media goes through this instance

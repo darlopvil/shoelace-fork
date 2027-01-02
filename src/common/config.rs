@@ -87,7 +87,11 @@ impl Settings {
             Err(_) => String::from("shoelace.toml"),
         };
 
-        let maybe_file = metadata(&config_path);
+        Self::read(&config_path)
+    }
+
+    fn read(config_path: &str) -> Result<Self, ConfigError> {
+        let found = metadata(config_path).is_ok();
 
         // Defines settings builder
         let mut builder = Config::builder()
@@ -111,10 +115,47 @@ impl Settings {
             .set_default("logging.store", false)?
             .set_default("logging.output", "")?;
 
-        if maybe_file.is_ok() {
-            builder = builder.add_source(File::with_name(&config_path));
+        if found {
+            builder = builder.add_source(File::with_name(config_path));
         }
 
-        builder.build()?.try_deserialize()
+        let settings: Self = builder.build()?.try_deserialize()?;
+
+        // Without the sidecar, Threads can tell that this isn't a browser. It shouldn't happen just
+        // because a file is missing
+        if settings.threads.sidecar.is_none() {
+            let file = if found { "" } else { ", which doesn't exist" };
+            return Err(ConfigError::Message(format!(
+                "Set threads.sidecar in {config_path}{file}. Leave it empty to do without the sidecar"
+            )));
+        }
+
+        Ok(settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env::temp_dir, fs, process::id};
+
+    #[test]
+    fn someone_has_to_decide_about_the_sidecar() {
+        let example = Settings::read("contrib/shoelace.toml").unwrap();
+        assert!(example.threads.sidecar.unwrap().ends_with("/fetch"));
+
+        let error = Settings::read("missing.toml").unwrap_err().to_string();
+        assert!(error.contains("missing.toml, which doesn't exist"));
+
+        let path = temp_dir().join(format!("shoelace-{}.toml", id()));
+        let read = |contents: &str| {
+            fs::write(&path, contents).unwrap();
+            Settings::read(path.to_str().unwrap())
+        };
+        let typo = read("[threads]\nsidcar = \"http://sidecar/fetch\"").unwrap_err();
+        assert!(typo.to_string().contains("Set threads.sidecar in"));
+        let none = read("[threads]\nsidecar = \"\"").unwrap();
+        assert_eq!(none.threads.sidecar.as_deref(), Some(""));
+        fs::remove_file(&path).unwrap();
     }
 }
