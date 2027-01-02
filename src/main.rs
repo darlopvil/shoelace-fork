@@ -21,7 +21,7 @@ use crate::common::{
     head::head,
     headers,
     health::{health, Health},
-    limit::Limiter,
+    limit::{Limiter, Queries},
     log,
 };
 use actix_web::{web, App, HttpServer};
@@ -47,7 +47,7 @@ pub(crate) struct ShoelaceData {
     pub(crate) base_url: String,
     pub(crate) rss: bool,
     pub(crate) max_age: Duration,
-    pub(crate) queries: Limiter,
+    pub(crate) queries: Queries,
     pub(crate) files: Limiter,
     pub(crate) health: Health,
     // Every visit shares the same client, and with it its open connections
@@ -210,10 +210,7 @@ async fn main() -> std::io::Result<()> {
         // How long to remember profiles and posts
         max_age: Duration::from_secs(u64::from(config.cache.minutes) * 60),
         // How much each client can make this instance work
-        queries: Limiter::new(
-            config.limits.queries,
-            f64::from(config.limits.queries_per_hour) / 3600.0,
-        ),
+        queries: Queries::new(&config.limits),
         files: Limiter::new(
             config.limits.files,
             f64::from(config.limits.files_per_minute) / 60.0,

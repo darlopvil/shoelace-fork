@@ -54,8 +54,9 @@ every tab but the first one.
 - It reads the pages that Threads gives to a browser without an account,
   instead of its old API.
 - A sidecar sends the requests with the headers and the connection of Firefox.
-- Profiles, posts and searches are remembered for a few minutes, and each
-  visitor has a limit, so that Threads gets as few requests as possible.
+- Profiles, posts and searches are remembered for a few minutes. Each visitor
+  has a limit, and there is another one for everyone together, so that Threads
+  gets as few requests as possible.
 - Security headers, `robots.txt`, and logs that don't say what was visited.
 - It builds from this repository, without Nix or Redis, and the tests don't
   contact Threads.
@@ -102,7 +103,7 @@ The settings that matter most:
 | `endpoint.frontend`, `api`, `rss` | Which parts are available |
 | `proxy.backend` | `none` makes visitors load media from Threads, which will know who they are |
 | `cache.minutes` | How long to remember what Threads said |
-| `limits.*` | How much each visitor can ask for. The local network has no limits |
+| `limits.*` | How much each visitor can ask for, and all of them together. The local network has no limits |
 | `threads.sidecar` | Address of the sidecar. It has to be set, and an empty one turns it off |
 | `logging.log_ips`, `log_paths` | Both are off, so the logs don't say who visited what |
 

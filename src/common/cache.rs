@@ -61,19 +61,19 @@ impl<T> Cache<T> {
     }
 
     // Returns what's known about a key, and only fetches it when that's older than `max_age`. Before
-    // that, `charge` can refuse and say how many seconds are left to try again
+    // that, `charge` can refuse, and the visitor gets its error
     pub(crate) async fn get<F>(
         &self,
         key: &str,
         max_age: Duration,
-        charge: impl FnOnce() -> Result<(), u64>,
+        charge: impl FnOnce() -> Result<(), Error>,
         fetch: impl FnOnce() -> F,
     ) -> Result<Arc<T>, Error>
     where
         F: Future<Output = Result<T, SpoolsError>>,
     {
         if max_age.is_zero() {
-            charge().map_err(Error::TooManyRequests)?;
+            charge()?;
             return Ok(Arc::new(fetch().await.map_err(Arc::new)?));
         }
 
@@ -85,8 +85,8 @@ impl<T> Cache<T> {
                 Err(SpoolsError::RateLimited)
             } else {
                 // Only this client has to wait, so it isn't remembered for the rest
-                if let Err(seconds) = charge() {
-                    return answer.old().ok_or(Error::TooManyRequests(seconds));
+                if let Err(error) = charge() {
+                    return answer.old().ok_or(error);
                 }
                 fetch().await
             };
@@ -366,7 +366,12 @@ mod tests {
     async fn refusals_only_affect_one_client() {
         let (cache, threads) = (Cache::new(), Threads(AtomicUsize::new(0)));
         let visit = |allowed: Result<(), u64>| {
-            cache.get("ana", SHORT, move || allowed, || threads.answer(None))
+            cache.get(
+                "ana",
+                SHORT,
+                move || allowed.map_err(Error::TooManyRequests),
+                || threads.answer(None),
+            )
         };
 
         assert!(matches!(

@@ -1,3 +1,4 @@
+use crate::{common::config::Limits, Error};
 use actix_web::{dev::Payload, FromRequest, HttpRequest};
 use std::{
     collections::HashMap,
@@ -120,6 +121,37 @@ impl Limiter {
     }
 }
 
+// Limits the requests to Threads, which only sees this instance and not who is behind
+#[derive(Debug)]
+pub(crate) struct Queries {
+    each: Limiter,
+    // Crawlers can have thousands of addresses, and each of them would have its own allowance
+    all: Limiter,
+}
+
+impl Queries {
+    pub(crate) fn new(limits: &Limits) -> Self {
+        let limiter = |allowance, per_hour| Limiter::new(allowance, f64::from(per_hour) / 3600.0);
+
+        Self {
+            each: limiter(limits.queries, limits.queries_per_hour),
+            all: limiter(limits.all_queries, limits.all_queries_per_hour),
+        }
+    }
+
+    pub(crate) fn spend(&self, client: Client, cost: u32) -> Result<(), Error> {
+        // In this order, so that a visitor who insists doesn't spend what the rest can use
+        (self.each.spend(client, cost)).map_err(Error::TooManyRequests)?;
+
+        let everyone = Client(Some(Ipv6Addr::UNSPECIFIED.into()));
+        match self.all.spend(everyone, cost) {
+            // Threads also sees the requests of the local network, but that one is never refused
+            Err(seconds) if client != Client(None) => Err(Error::TooManyVisitors(seconds)),
+            _ => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +235,46 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(limiter.spend(Client(None), 6), Ok(()));
             assert_eq!(Limiter::new(0, 0.0).spend(from("203.0.113.5"), 6), Ok(()));
+        }
+    }
+
+    #[test]
+    fn visitors_share_a_limit_too() {
+        let queries = |all_queries| {
+            Queries::new(&Limits {
+                queries: 4,
+                queries_per_hour: 1,
+                all_queries,
+                all_queries_per_hour: 3600,
+                files: 0,
+                files_per_minute: 0,
+            })
+        };
+        let limited = queries(10);
+        let spend = |client| limited.spend(client, 2);
+
+        // Insisting only affects who does it
+        for _ in 0..2 {
+            assert!(spend(from("203.0.113.5")).is_ok());
+        }
+        for _ in 0..20 {
+            let refused = spend(from("203.0.113.5"));
+            assert!(matches!(refused, Err(Error::TooManyRequests(_))));
+        }
+
+        // The local network counts, but it's always welcome
+        assert!(spend(Client(None)).is_ok());
+        for ip in ["203.0.113.6", "203.0.113.7"] {
+            assert!(spend(from(ip)).is_ok());
+        }
+        let refused = spend(from("203.0.113.8"));
+        assert!(matches!(refused, Err(Error::TooManyVisitors(1 | 2))));
+        assert!(spend(Client(None)).is_ok());
+
+        // It can be turned off
+        let free = queries(0);
+        for ip in 0..100 {
+            assert!(free.spend(Client(Some(IpAddr::V4(ip.into()))), 2).is_ok());
         }
     }
 

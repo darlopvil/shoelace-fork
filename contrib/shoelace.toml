@@ -34,6 +34,11 @@ minutes=10
 # 0 queries disables the limit.
 queries=60
 queries_per_hour=100
+# The same, for all the visitors together, so that a crawler with many addresses can't make Threads
+# limit this instance. The local network counts, but it's never refused.
+# 0 disables it.
+all_queries=180
+all_queries_per_hour=300
 # Pictures and videos. A profile has about 50.
 files=600
 files_per_minute=300

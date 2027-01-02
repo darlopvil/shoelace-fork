@@ -31,6 +31,8 @@ pub(crate) enum Error {
     NotFound,
     #[error("You have opened too many new pages. Try again in {0} seconds")]
     TooManyRequests(u64),
+    #[error("This instance has too many visitors right now. Try again in {0} seconds")]
+    TooManyVisitors(u64),
     #[error("Write a username, a link to Threads, or up to 100 characters to look for")]
     BadSearch,
 }
@@ -50,6 +52,7 @@ impl Error {
             },
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            Error::TooManyVisitors(_) => StatusCode::SERVICE_UNAVAILABLE,
             Error::BadSearch => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -60,7 +63,7 @@ impl Error {
         let mut response = HttpResponse::build(self.status());
 
         match self {
-            Error::TooManyRequests(seconds) => {
+            Error::TooManyRequests(seconds) | Error::TooManyVisitors(seconds) => {
                 response.insert_header((RETRY_AFTER, *seconds));
             }
             Error::Threads(error) if matches!(**error, SpoolsError::RateLimited) => {
@@ -184,6 +187,7 @@ mod tests {
             (threads(SpoolsError::NotFound(Types::User)), 404, None),
             (Error::NotFound, 404, None),
             (Error::TooManyRequests(7), 429, Some("7")),
+            (Error::TooManyVisitors(7), 503, Some("7")),
             (threads(SpoolsError::InvalidResponse), 502, None),
             (threads(SpoolsError::ResponseError("no".into())), 502, None),
             (threads(SpoolsError::RateLimited), 503, Some("600")),

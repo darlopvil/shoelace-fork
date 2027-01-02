@@ -57,11 +57,13 @@ pub(crate) struct Cache {
     pub(crate) minutes: u32,
 }
 
-// Limits for each client
+// Limits for each client, and for all of them together
 #[derive(Debug, Deserialize)]
 pub(crate) struct Limits {
     pub(crate) queries: u32,
     pub(crate) queries_per_hour: u32,
+    pub(crate) all_queries: u32,
+    pub(crate) all_queries_per_hour: u32,
     pub(crate) files: u32,
     pub(crate) files_per_minute: u32,
 }
@@ -107,6 +109,8 @@ impl Settings {
             .set_default("cache.minutes", 10)?
             .set_default("limits.queries", 60)?
             .set_default("limits.queries_per_hour", 100)?
+            .set_default("limits.all_queries", 180)?
+            .set_default("limits.all_queries_per_hour", 300)?
             .set_default("limits.files", 600)?
             .set_default("limits.files_per_minute", 300)?
             .set_default("logging.level", "info")?

@@ -1,5 +1,8 @@
 use crate::{
-    common::{config::Endpoint, limit::Limiter},
+    common::{
+        config::{Endpoint, Limits},
+        limit::{Limiter, Queries},
+    },
     routes, ShoelaceData,
 };
 use actix_web::{body::MessageBody, dev::ServiceResponse, test, web, App};
@@ -27,7 +30,14 @@ fn with_threads(proxy: bool, options: Options) -> ShoelaceData {
         base_url: String::new(),
         rss: false,
         max_age: Duration::ZERO,
-        queries: Limiter::new(0, 0.0),
+        queries: Queries::new(&Limits {
+            queries: 0,
+            queries_per_hour: 0,
+            all_queries: 0,
+            all_queries_per_hour: 0,
+            files: 0,
+            files_per_minute: 0,
+        }),
         files: Limiter::new(0, 0.0),
         health: Default::default(),
         threads: Threads::with_options(options).unwrap(),
