@@ -25,6 +25,10 @@ const MORE_POSTS: &str = "BarcelonaProfileThreadsTabRefetchableDirectWWWQuery";
 const MAX_OPEN: usize = 200;
 const OPEN_TIME: Duration = Duration::from_secs(60 * 60);
 
+/// How long to leave the query for more posts alone when Threads limits it. Profiles are still shown
+/// without them, and insisting only makes it last longer
+const RATE_LIMITED: Duration = Duration::from_secs(10 * 60);
+
 /// How to reach Threads, and which browser to be
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -62,6 +66,7 @@ pub struct Threads {
     browser: Browser,
     posts: String,
     open: Mutex<HashMap<String, Arc<Profile>>>,
+    limited_until: Mutex<Option<Instant>>,
 }
 
 /// The page of a profile, with what it needs to ask for more posts
@@ -138,6 +143,7 @@ impl Threads {
             browser: Browser::new(url, sidecar, options.user_agent, options.language)?,
             posts: options.posts,
             open: Mutex::default(),
+            limited_until: Mutex::default(),
         })
     }
 
@@ -165,6 +171,7 @@ impl Threads {
         // Only its followers can see the posts if it's private
         let private = user.is_private();
         let mut found = Feed::default();
+        let mut older = None;
         // Without a tab, Threads could show the profile, and its posts are other ones
         if !private && address.ends_with(tab.path()) {
             found = page
@@ -184,10 +191,12 @@ impl Threads {
                     Ok(more) => {
                         found.posts.extend(more.posts);
                         found.next = more.next;
+                        older = Some(Ok(()));
                     }
                     Err(err) => {
                         warn!("Skipped some posts of a profile: {err}");
                         found.next = Some(cursor);
+                        older = Some(Err(Arc::new(err)));
                     }
                 }
             }
@@ -207,6 +216,7 @@ impl Threads {
             followers: user.follower_count,
             posts: found.posts,
             next: found.next,
+            older,
         })
     }
 
@@ -214,6 +224,10 @@ impl Threads {
     pub async fn fetch_older(&self, tag: &str, cursor: &str) -> Result<Feed, SpoolsError> {
         if !is_username(tag) || !is_cursor(cursor) {
             return Err(SpoolsError::NotFound(Types::User));
+        }
+        // Opening the profile would be for nothing
+        if self.is_limited() {
+            return Err(SpoolsError::RateLimited);
         }
 
         let profile = match self.opened(tag) {
@@ -282,6 +296,40 @@ impl Threads {
 
     /// Sends the query that the page of a profile makes at its end
     async fn scroll(&self, profile: &Profile, cursor: &str) -> Result<Feed, SpoolsError> {
+        if self.is_limited() {
+            return Err(SpoolsError::RateLimited);
+        }
+
+        let result = self.ask_for_more(profile, cursor).await;
+        if matches!(result, Err(SpoolsError::RateLimited)) {
+            warn!(
+                "Threads is limiting the older posts. Not asking for them again for {} minutes",
+                RATE_LIMITED.as_secs() / 60
+            );
+            *self.limited_until() = Some(Instant::now() + RATE_LIMITED);
+        }
+
+        result
+    }
+
+    fn limited_until(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.limited_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_limited(&self) -> bool {
+        self.limited_until()
+            .is_some_and(|until| until > Instant::now())
+    }
+
+    /// Forgets that Threads was limiting it, as if the time had passed
+    #[cfg(test)]
+    pub(crate) fn rest(&self) {
+        *self.limited_until() = Some(Instant::now());
+    }
+
+    async fn ask_for_more(&self, profile: &Profile, cursor: &str) -> Result<Feed, SpoolsError> {
         let variables = profile.after(cursor).to_string();
         let response = self
             .browser

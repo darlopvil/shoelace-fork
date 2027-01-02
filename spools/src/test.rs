@@ -110,6 +110,38 @@ async fn scrolls_down() {
 }
 
 #[tokio::test]
+async fn leaves_older_posts_alone_when_limited() {
+    let (fake, threads) = start().await;
+    let queries = || {
+        let requests = fake.requests();
+        let queries = requests.iter().filter(|request| request.body.is_some());
+        (requests.len(), queries.count())
+    };
+
+    // Profiles are still useful, and Threads only gets the query once
+    for visits in 1..=5 {
+        let user = threads.fetch_user("busy").await.unwrap();
+        assert_eq!(user.posts.len(), 6);
+        assert_eq!(user.next.as_deref(), Some("Q9"));
+        assert!(
+            matches!(user.older, Some(Err(error)) if matches!(*error, SpoolsError::RateLimited))
+        );
+        assert_eq!(queries(), (visits + 1, 1));
+    }
+
+    // For everyone, and without opening the profile
+    let error = threads.fetch_older("ana", "Q2").await.unwrap_err();
+    assert!(matches!(error, SpoolsError::RateLimited));
+    assert_eq!(queries(), (6, 1));
+
+    // Until some time has passed
+    threads.rest();
+    let user = threads.fetch_user("ana").await.unwrap();
+    assert!(matches!(user.older, Some(Ok(()))));
+    assert_eq!((user.posts.len(), queries()), (8, (8, 2)));
+}
+
+#[tokio::test]
 async fn reads_conversations() {
     let (_fake, threads) = start().await;
     let post = threads.fetch_post("DAnaPost001").await.unwrap();

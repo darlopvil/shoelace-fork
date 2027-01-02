@@ -298,3 +298,21 @@ async fn health_follows_the_visits() {
     assert_eq!(state(&pages[4]), (503, String::from("\"failing\"")));
     assert_eq!(pages[0].status, 200);
 }
+
+#[actix_web::test]
+async fn health_notices_limited_older_posts() {
+    let pages = open(&["/@busy", "/health", "/@busy?after=Q9"]).await;
+
+    assert_eq!(pages[0].status, 200);
+    assert!(pages[0].text().contains("Two pictures"));
+    let health = pages[1].json();
+    assert_eq!(
+        (pages[1].status, &health["profiles"]["status"]),
+        (503, &"ok".into())
+    );
+    assert!(health["reason"]
+        .as_str()
+        .unwrap()
+        .starts_with("older posts: "));
+    assert_eq!(pages[2].status, 503);
+}

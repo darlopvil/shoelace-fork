@@ -93,7 +93,15 @@ pub(crate) async fn user(
             &key,
             store.max_age,
             || store.queries.spend(client, cost),
-            || (store.health.profiles).watch(&key, store.threads.fetch_tab(&user, tab)),
+            || async {
+                let answer = store.threads.fetch_tab(&user, tab);
+                let fetched = store.health.profiles.watch(&key, answer).await?;
+                // The profile is shown without them, so nobody would notice
+                if let Some(older) = &fetched.older {
+                    store.health.older.note_result(&key, older);
+                }
+                Ok(fetched)
+            },
         )
         .await?;
     let mut resp = User::clone(&fetched);
@@ -134,7 +142,7 @@ pub(crate) async fn older(
             &format!("{} {cursor}", user.to_lowercase()),
             store.max_age,
             || store.queries.spend(client, cost),
-            || (store.health.profiles).watch(&user, store.threads.fetch_older(&user, &cursor)),
+            || (store.health.older).watch(&user, store.threads.fetch_older(&user, &cursor)),
         )
         .await?;
     let mut resp = Feed::clone(&fetched);

@@ -135,6 +135,11 @@ fn answer(request: &Request) -> Response {
         "/@ana/media" => page(&[user, include_str!("../fixtures/media.json")]),
         "/@ana/reposts" => page(&[user, include_str!("../fixtures/reposts.json")]),
         "/@private" => page(&[include_str!("../fixtures/private.json")]),
+        // Its first page is fine, and then Threads says that it's too much
+        "/@busy" => {
+            let posts = include_str!("../fixtures/threads.json").replace("Q1/+=", "Q9");
+            page(&[user, &posts])
+        }
         // Threads changed, and nothing is where it was
         "/@changed" => page(&["{}"]),
         "/@limited" => to("https://www.threads.com/login/?next=x&is_from_rle"),

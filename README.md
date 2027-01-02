@@ -132,7 +132,8 @@ to Threads by itself, so it can be checked as often as needed:
 }
 ```
 
-`posts`, `searches` and `media` have the same fields as `profiles`. When
+`older`, `posts`, `searches` and `media` have the same fields as `profiles`.
+`older` is for the posts of a profile that come after its first page. When
 something is `failing`, the answer is a 503 with the reason. A part that nobody
 has used yet is `unknown`.
 

@@ -10,7 +10,7 @@ use std::{
     collections::{hash_map::DefaultHasher, HashSet},
     future::Future,
     hash::{Hash, Hasher},
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Instant,
 };
 
@@ -26,6 +26,8 @@ const MISSING: usize = 10;
 #[derive(Debug, Default)]
 pub(crate) struct Health {
     pub(crate) profiles: Area,
+    // Posts of a profile that come after the ones in its page
+    pub(crate) older: Area,
     pub(crate) posts: Area,
     pub(crate) searches: Area,
     pub(crate) media: Area,
@@ -67,6 +69,7 @@ struct Summary {
     status: &'static str,
     reason: String,
     profiles: Report,
+    older: Report,
     posts: Report,
     searches: Report,
     media: Report,
@@ -89,6 +92,17 @@ impl Area {
         );
 
         answer
+    }
+
+    // Same, for answers that came along with something else
+    pub(crate) fn note_result(&self, what: &str, result: &Result<(), Arc<SpoolsError>>) {
+        self.note(
+            what,
+            match result {
+                Ok(()) => Outcome::Works,
+                Err(error) => outcome(error),
+            },
+        );
     }
 
     // Same, for pictures and videos
@@ -184,6 +198,7 @@ impl Health {
             status: "ok",
             reason: String::new(),
             profiles: self.profiles.report(),
+            older: self.older.report(),
             posts: self.posts.report(),
             searches: self.searches.report(),
             media: self.media.report(),
@@ -191,6 +206,7 @@ impl Health {
 
         let reasons: Vec<_> = [
             ("profiles", &summary.profiles),
+            ("older posts", &summary.older),
             ("posts", &summary.posts),
             ("searches", &summary.searches),
             ("media", &summary.media),
